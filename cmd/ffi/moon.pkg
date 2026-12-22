@@ -1,0 +1,7 @@
+import {
+  "amistozy/frost",
+}
+
+supported_targets = "+wasm"
+
+pkgtype(kind: "executable")

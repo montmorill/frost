@@ -1,4 +1,4 @@
-// Generated file, DON'T EDIT IT
+// Generated using `moon info`, DON'T EDIT IT
 package "amistozy/frost"
 
 // Values
@@ -17,8 +17,14 @@ pub impl Show for FrostError
 
 // Types and methods
 type Interpreter
+pub fn Interpreter::call(Self, String, Array[Value]) -> Value raise FrostError
+pub fn Interpreter::call_value(Self, Value, Array[Value]) -> Value raise FrostError
+pub fn Interpreter::define_function(Self, String, (NativeCall) -> Value raise FrostError) -> Unit
+pub fn Interpreter::define_value(Self, String, Value) -> Unit
 pub fn Interpreter::display(Self, Value) -> String raise FrostError
 pub fn Interpreter::eval(Self, String) -> Value raise FrostError
+pub fn Interpreter::get_function(Self, String) -> Value?
+pub fn Interpreter::get_value(Self, String) -> Value?
 pub fn Interpreter::new() -> Self
 pub fn Interpreter::set_base_dir(Self, String) -> Unit
 pub fn Interpreter::take_output(Self) -> String
@@ -36,20 +42,47 @@ pub struct ModuleSource {
 }
 pub fn ModuleSource::new(String, String, String) -> Self
 
+type NativeCall
+pub fn NativeCall::argument(Self, Int32) -> Value?
+pub fn NativeCall::arguments(Self) -> Array[Value]
+pub fn NativeCall::error(Self, String) -> FrostError
+pub fn NativeCall::invoke(Self, Value, Array[Value]) -> Value raise FrostError
+pub fn NativeCall::position(Self) -> Position
+pub fn NativeCall::receiver(Self) -> Value
+
 type Position
 pub fn Position::column(Self) -> Int32
 pub fn Position::line(Self) -> Int32
 pub fn Position::new(Int32, Int32) -> Self
 
 type Value
+pub fn Value::as_bool(Self) -> Bool?
+pub fn Value::as_map(Self) -> Array[(String, Self)]?
+pub fn Value::as_number(Self) -> Double?
+pub fn Value::as_string(Self) -> String?
+pub fn Value::as_vector(Self) -> Array[Self]?
 pub fn Value::display(Self) -> String
+pub fn Value::from_bool(Bool) -> Self
+pub fn Value::from_env(Array[(String, Self)]) -> Self
+pub fn Value::from_map(Array[(String, Self)]) -> Self
+pub fn Value::from_native(String, (NativeCall) -> Self raise FrostError) -> Self
+pub fn Value::from_native_method(String, (NativeCall) -> Self raise FrostError) -> Self
+pub fn Value::from_number(Double) -> Self
+pub fn Value::from_string(String) -> Self
+pub fn Value::from_vector(Array[Self]) -> Self
+pub fn Value::get_field(Self, String) -> Self?
+pub fn Value::is_callable(Self) -> Bool
 pub fn Value::is_nil(Self) -> Bool
 pub fn Value::is_truthy(Self) -> Bool
+pub fn Value::nil() -> Self
 pub fn Value::type_name(Self) -> String
+pub fn Value::with_fields(Self, Array[(String, Self)]) -> Self
 pub impl Eq for Value
 pub impl Show for Value
 
 // Type aliases
 pub type ModuleLoader = (String, String) -> ModuleLoad
+
+pub type NativeFn = (NativeCall) -> Value raise FrostError
 
 // Traits

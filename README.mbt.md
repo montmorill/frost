@@ -18,6 +18,7 @@ From a checkout:
 ```text
 moon run cmd/main -- examples/tour.frost   # run one script
 moon run cmd/examples                      # run every example
+moon run cmd/ffi                           # run the host FFI example
 moon run cmd/main -- -e "1 + 2 * 3"        # evaluate one expression
 moon run cmd/main                          # start the REPL
 moon test                                  # run the test suite
@@ -893,16 +894,18 @@ already-evaluated arguments to tail calls, so recursion stays flat.
 | `module.mbt` | Module path loading: loader interface, cache, cycle detection, module evaluation. |
 | `builtins.mbt` | Builtin functions and their initial table. |
 | `error.mbt` | `FrostError`, messages and source snippets. |
+| `ffi.mbt` | Host FFI: native functions, value construction and access, host-to-Frost calls. |
 | `cmd/main/main.mbt` | CLI: script, `-e`, standard input and REPL. |
 | `cmd/golden/main.mbt` | Replays `golden/cli.jsonl`. |
 | `cmd/examples/main.mbt` | Runs every `examples/*.frost`. |
+| `cmd/ffi/main.mbt` | Runnable host FFI example: native functions, host objects, callbacks and host calls. |
 | `editors/vscode/` | TextMate grammar and language configuration. |
 
 ### Public API
 
-The library exposes `Interpreter`, `Value`, `Position`, `FrostError` and the
+The library exposes `Interpreter`, `Value`, `Position`, `FrostError`, the
 module loader interface (`ModuleLoader`, `ModuleLoad`, `ModuleSource`,
-`module_paths`).
+`module_paths`), and the host FFI (`NativeCall`, `NativeFn`).
 
 ```moonbit nocheck
 ///|
@@ -921,6 +924,60 @@ hook; a keyless env (or raw function entry) is never equal. `Interpreter` and
 `Position` hide their fields the same way: a host sees the type name and its
 methods. `FrostError::message` is the one-line summary, and `render(source)` adds
 the source line and caret.
+
+### Host FFI
+
+The host can install native functions and values, build and inspect Frost values,
+call Frost functions, and call Frost callbacks from native code. A complete,
+runnable program is in `cmd/ffi/main.mbt` (`moon run cmd/ffi`).
+
+```moonbit nocheck
+///|
+fn host_add(call : @frost.NativeCall) -> @frost.Value raise @frost.FrostError {
+  match (call.argument(0), call.argument(1)) {
+    (Some(left), Some(right)) =>
+      match (left.as_number(), right.as_number()) {
+        (Some(a), Some(b)) => @frost.Value::from_number(a + b)
+        _ => raise call.error("add expects two numbers")
+      }
+    _ => raise call.error("add expects two arguments")
+  }
+}
+
+///|
+fn run_host() -> Unit raise @frost.FrostError {
+  let interpreter = @frost.Interpreter::new()
+  interpreter.define_function("add", host_add)
+  interpreter.define_value("answer", @frost.Value::from_number(41))
+  println(interpreter.display(interpreter.eval("add($answer, 1)"))) // 42
+  // Host to Frost: call by name, or call a callable Value the host holds.
+  let sum = interpreter.call("add", [
+    @frost.Value::from_number(1),
+    @frost.Value::from_number(2),
+  ])
+  println(sum.as_number()) // Some(3)
+}
+```
+
+- `define_function(name, fn)` binds `&name` and `define_value(name, value)` binds
+  `$name` in the interpreter's global frame. They behave like top-level Frost
+  definitions: a program can shadow them, and a later host call replaces the
+  binding. `get_function(name)` and `get_value(name)` read `&name` / `$name`
+  back; `call(name, args)` calls `&name`, and `call_value(function, args)` calls
+  a callable value. Host-initiated calls use line 1, column 1 as their position.
+- A `NativeCall` carries the call's `arguments()` (a fresh array),
+  `argument(index)`, `receiver()`, `position()`, `error(message)` to build a
+  runtime error at the call site, and `invoke(function, args)` to call a Frost
+  callback. Native functions run like callback builtins, so calling back into
+  Frost is ordinary reentrant evaluation.
+- Host constructors are `Value::nil`, `from_bool`, `from_number`, `from_string`,
+  `from_vector`, `from_map`, `from_env`, `with_fields`, `from_native` and
+  `from_native_method`; accessors are `as_bool`, `as_number`, `as_string`,
+  `as_vector`, `as_map`, `get_field` and `is_callable`. `from_native` builds a
+  callable value for passing, returning or storing; `from_native_method` is a raw
+  function entry for an `&name` slot of an env built with `from_env` /
+  `with_fields`, where a dot call passes the env as `receiver()`. Env slot names
+  are written as in Frost: `$x` for a value field and `&f` for a function field.
 
 ### Runtime notes
 
