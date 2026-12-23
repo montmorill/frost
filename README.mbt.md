@@ -19,6 +19,7 @@ From a checkout:
 moon run cmd/main -- examples/tour.frost   # run one script
 moon run cmd/examples                      # run every example
 moon run cmd/ffi                           # run the host FFI example
+moon run cmd/tcp --target native           # run the real TcpStream FFI example (native)
 moon run cmd/main -- -e "1 + 2 * 3"        # evaluate one expression
 moon run cmd/main                          # start the REPL
 moon test                                  # run the test suite
@@ -957,6 +958,7 @@ already-evaluated arguments to tail calls, so recursion stays flat.
 | `cmd/golden/main.mbt` | Replays `golden/cli.jsonl`. |
 | `cmd/examples/main.mbt` | Runs every `examples/*.frost`. |
 | `cmd/ffi/main.mbt` | Runnable host FFI example: native functions, host objects, a loopback `TcpStream`, callbacks and host calls. |
+| `cmd/tcp/` | Native-only real `TcpStream` host FFI example over blocking OS sockets and a C stub, with a loopback echo server. |
 | `std/` | Standard library modules: Frost interfaces plus their MoonBit host packages (`std/math` for math). |
 | `editors/vscode/` | TextMate grammar and language configuration. |
 
@@ -1043,6 +1045,27 @@ fn run_host() -> Unit raise @frost.FrostError {
   runtime error at the call site, and `invoke(function, args)` to call a Frost
   callback. Native functions run like callback builtins, so calling back into
   Frost is ordinary reentrant evaluation.
+### Async and TCP
+
+MoonBit's socket package (`moonbitlang/core/async/socket`) is asynchronous, and
+the async runtime is single-threaded and cooperative. A host `NativeFn` is a
+synchronous function, and MoonBit forbids calling an `async fn` from it. The
+hidden `@async.run_async_main` entry can drive one async session from
+synchronous code, but returning from it destroys the event loop and the
+`IoHandle`s registered on it, so a `TcpStream` connection cannot survive across
+separate host FFI calls (a second session fails on the old handle). Each FFI
+call would also pay for a fresh event loop. Supporting async host functions
+needs either an async-aware evaluator/FFI (`async` native functions with await
+propagating through evaluation) or a resident event loop in another thread;
+MoonBit's single-threaded runtime does not currently expose the latter as a
+user API.
+
+`cmd/tcp` therefore demonstrates a real synchronous `TcpStream` FFI on native
+targets: the host object wraps blocking OS sockets implemented in a small C
+`native-stub`, and a plain OS thread serves the loopback echo server for the
+example. `cmd/ffi` keeps the in-memory loopback version so it stays
+target-independent.
+
 - Host constructors are `Value::nil`, `from_bool`, `from_number`, `from_string`,
   `from_vector`, `from_map`, `from_env`, `with_fields`, `from_native` and
   `from_native_method`; accessors are `as_bool`, `as_number`, `as_string`,
