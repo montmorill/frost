@@ -193,7 +193,10 @@ std/
   tcp/               package `amistozy/frost/std/tcp` (native only)
     host.mbt         TcpStream / TcpListener host objects and register_tcp
     tcp.frost        Frost module: tcp.connect and tcp.listen declarations
-    stub.c           native blocking socket stub
+  sys/socket/        package `amistozy/frost/std/sys/socket` (native only)
+    socket.mbt       faithful sys/socket.h bindings: socket/bind/listen/accept/
+                     connect/send/recv/shutdown/setsockopt/getsockopt/...
+    stub.c           POSIX/Winsock translation of those calls
 ```
 
 The CLI registers the standard library hosts when it creates an interpreter:
@@ -286,10 +289,13 @@ MoonBit's single-threaded runtime does not currently expose the latter as a
 user API.
 
 `std/tcp` therefore provides a real synchronous `TcpStream` / `TcpListener` FFI
-on native targets: the host objects wrap blocking OS sockets implemented in a
-small C `native-stub`, and `examples/tcp` runs it against a loopback echo server
-in a plain OS thread. `examples/ffi` keeps the in-memory loopback version so it
-stays target-independent.
+on native targets. Under it, `std/sys/socket` is a thin, faithful translation of
+`<sys/socket.h>` (`socket`, `bind`, `listen`, `accept`, `connect`, `send`,
+`recv`, `shutdown`, `close`, `setsockopt`, `getsockopt`, `getsockname`,
+`getpeername`, plus address helpers) over POSIX sockets and Winsock, with the
+same 0/-1 and last-error convention. `examples/tcp` runs it against a loopback
+echo server in a plain OS thread. `examples/ffi` keeps the in-memory loopback
+version so it stays target-independent.
 
 ## License
 

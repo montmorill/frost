@@ -1,49 +1,92 @@
 // Host-side implementation of the Frost TCP standard library module. It backs
-// `TcpStream` objects with blocking OS sockets through a native C stub; see
-// `stub.c` and the async notes in the README for why MoonBit's async sockets
-// cannot back synchronous host FFI callbacks.
+// `TcpStream` and `TcpListener` with the native sys/socket FFI layer in
+// `amistozy/frost/std/sys/socket`; see the async notes in the README for why
+// MoonBit's async sockets cannot back synchronous host FFI callbacks.
 
 ///|
-#borrow(host)
-extern "C" fn frost_tcp_connect(host : Bytes, port : Int32) -> Int64 = "frost_tcp_connect"
 
 ///|
-#borrow(host)
-extern "C" fn frost_tcp_listen(host : Bytes, port : Int32) -> Int64 = "frost_tcp_listen"
-
-///|
-extern "C" fn frost_tcp_accept(handle : Int64) -> Int64 = "frost_tcp_accept"
-
-///|
-extern "C" fn frost_tcp_local_port(handle : Int64) -> Int32 = "frost_tcp_local_port"
-
-///|
-extern "C" fn frost_tcp_peer_address(handle : Int64) -> Bytes = "frost_tcp_peer_address"
-
-///|
-#borrow(data)
-extern "C" fn frost_tcp_send(handle : Int64, data : Bytes) -> Int32 = "frost_tcp_send"
-
-///|
-extern "C" fn frost_tcp_recv(handle : Int64, max_len : Int32) -> Bytes = "frost_tcp_recv"
-
-///|
-extern "C" fn frost_tcp_close(handle : Int64) -> Unit = "frost_tcp_close"
-
-///|
-extern "C" fn frost_tcp_has_error() -> Int32 = "frost_tcp_has_error"
-
-///|
-extern "C" fn frost_tcp_last_error() -> Bytes = "frost_tcp_last_error"
-
-///|
-/// The last socket error reported by the stub, as Frost diagnostics text.
+/// The last socket error reported by the sys/socket layer, as Frost
+/// diagnostics text.
 fn socket_error_message() -> String {
-  if frost_tcp_has_error() != 0 {
-    @utf8.decode_lossy(frost_tcp_last_error())
+  if @socket.last_error() != 0 {
+    @utf8.decode_lossy(@socket.error_message())
   } else {
     "socket error"
   }
+}
+
+///|
+/// Open a blocking TCP connection with the raw sys/socket calls: resolve the
+/// address, create a stream socket, connect, and enable `TCP_NODELAY`.
+fn tcp_connect(host : String, port : Int32) -> (Int64, String?) {
+  let addr = @socket.resolve(@utf8.encode(host), port, false)
+  if addr.length() == 0 {
+    return (-1, Some(socket_error_message()))
+  }
+  let handle = @socket.socket(
+    @socket.addr_family(addr),
+    @socket.sock_stream(),
+    @socket.ipproto_tcp(),
+  )
+  if handle < 0 {
+    return (-1, Some(socket_error_message()))
+  }
+  if @socket.connect(handle, addr) != 0 {
+    let message = socket_error_message()
+    ignore(@socket.close(handle))
+    return (-1, Some(message))
+  }
+  ignore(
+    @socket.setsockopt_int(
+      handle,
+      @socket.ipproto_tcp(),
+      @socket.tcp_nodelay(),
+      1,
+    ),
+  )
+  (handle, None)
+}
+
+///|
+/// Bind and listen on a blocking TCP socket with the raw sys/socket calls:
+/// resolve a passive address, create a stream socket, set `SO_REUSEADDR`, bind
+/// and listen.
+fn tcp_listen(host : String, port : Int32) -> (Int64, String?) {
+  let addr = @socket.resolve(@utf8.encode(host), port, true)
+  if addr.length() == 0 {
+    return (-1, Some(socket_error_message()))
+  }
+  let handle = @socket.socket(
+    @socket.addr_family(addr),
+    @socket.sock_stream(),
+    @socket.ipproto_tcp(),
+  )
+  if handle < 0 {
+    return (-1, Some(socket_error_message()))
+  }
+  if @socket.setsockopt_int(
+      handle,
+      @socket.sol_socket(),
+      @socket.so_reuseaddr(),
+      1,
+    ) !=
+    0 {
+    let message = socket_error_message()
+    ignore(@socket.close(handle))
+    return (-1, Some(message))
+  }
+  if @socket.bind(handle, addr) != 0 {
+    let message = socket_error_message()
+    ignore(@socket.close(handle))
+    return (-1, Some(message))
+  }
+  if @socket.listen(handle, 16) != 0 {
+    let message = socket_error_message()
+    ignore(@socket.close(handle))
+    return (-1, Some(message))
+  }
+  (handle, None)
 }
 
 ///|
@@ -65,8 +108,18 @@ fn TcpStream::new(address : String, handle : Int64) -> TcpStream {
 ///|
 fn TcpStream::write(self : TcpStream, text : String) -> String? {
   let data = @utf8.encode(text)
-  if frost_tcp_send(self.handle, data) < 0 {
-    return Some(socket_error_message())
+  let flags = @socket.msg_nosignal()
+  let mut sent = 0
+  while sent < data.length() {
+    let chunk = data.clamped_view(start=sent, end=data.length()).to_owned()
+    let written = @socket.send(self.handle, chunk, flags)
+    if written <= 0 {
+      if @socket.last_error() != 0 {
+        return Some(socket_error_message())
+      }
+      return Some("send returned no progress")
+    }
+    sent += written
   }
   None
 }
@@ -95,8 +148,8 @@ fn TcpStream::read_line(self : TcpStream) -> (String?, String?) {
           self.incoming = ""
           return (Some(line), None)
         }
-        let chunk = frost_tcp_recv(self.handle, 4096)
-        if frost_tcp_has_error() != 0 {
+        let chunk = @socket.recv(self.handle, 4096, 0)
+        if @socket.last_error() != 0 {
           return (None, Some(socket_error_message()))
         }
         if chunk.length() == 0 {
@@ -113,7 +166,7 @@ fn TcpStream::read_line(self : TcpStream) -> (String?, String?) {
 fn TcpStream::close(self : TcpStream) -> Unit {
   if !self.closed {
     self.closed = true
-    frost_tcp_close(self.handle)
+    ignore(@socket.close(self.handle))
   }
 }
 
@@ -247,11 +300,11 @@ fn host_tcp_connect(
   guard parse_address(address) is Some((host, port)) else {
     raise call.error("tcp.connect expects host:port")
   }
-  let handle = frost_tcp_connect(@utf8.encode(host), port)
-  if handle < 0 {
-    raise call.error("tcp.connect: \{socket_error_message()}")
+  let (handle, failure) = tcp_connect(host, port)
+  match failure {
+    Some(message) => raise call.error("tcp.connect: \{message}")
+    None => make_tcp_stream(TcpStream::new(address, handle))
   }
-  make_tcp_stream(TcpStream::new(address, handle))
 }
 
 ///|
@@ -272,7 +325,7 @@ fn TcpListener::new(address : String, handle : Int64) -> TcpListener {
 fn TcpListener::close(self : TcpListener) -> Unit {
   if !self.closed {
     self.closed = true
-    frost_tcp_close(self.handle)
+    ignore(@socket.close(self.handle))
   }
 }
 
@@ -292,16 +345,31 @@ fn make_tcp_listener(listener : TcpListener) -> @frost.Value {
         guard call.argument(0) is None else {
           raise call.error("tcp.accept takes no arguments")
         }
-        let handle = frost_tcp_accept(listener.handle)
+        let handle = @socket.accept(listener.handle)
         if handle < 0 {
           raise call.error("tcp.accept: \{socket_error_message()}")
         }
-        let peer = @utf8.decode_lossy(frost_tcp_peer_address(handle))
-        if frost_tcp_has_error() != 0 {
-          frost_tcp_close(handle)
-          raise call.error("tcp.accept: \{socket_error_message()}")
+        ignore(
+          @socket.setsockopt_int(
+            handle,
+            @socket.ipproto_tcp(),
+            @socket.tcp_nodelay(),
+            1,
+          ),
+        )
+        let peer_addr = @socket.getpeername(handle)
+        if peer_addr.length() == 0 {
+          let message = socket_error_message()
+          ignore(@socket.close(handle))
+          raise call.error("tcp.accept: \{message}")
         }
-        make_tcp_stream(TcpStream::new(peer, handle))
+        let peer_text = @socket.addr_text(peer_addr)
+        if peer_text.length() == 0 {
+          let message = socket_error_message()
+          ignore(@socket.close(handle))
+          raise call.error("tcp.accept: \{message}")
+        }
+        make_tcp_stream(TcpStream::new(@utf8.decode_lossy(peer_text), handle))
       }),
     ),
     (
@@ -344,16 +412,29 @@ fn host_tcp_listen(
   guard parse_listen_address(address) is Some((host, port)) else {
     raise call.error("tcp.listen expects host:port")
   }
-  let handle = frost_tcp_listen(@utf8.encode(host), port)
-  if handle < 0 {
-    raise call.error("tcp.listen: \{socket_error_message()}")
+  let (handle, failure) = tcp_listen(host, port)
+  match failure {
+    Some(message) => raise call.error("tcp.listen: \{message}")
+    None => {
+      let actual_port = if port == 0 {
+        let local_addr = @socket.getsockname(handle)
+        if @socket.last_error() != 0 {
+          let message = socket_error_message()
+          ignore(@socket.close(handle))
+          raise call.error("tcp.listen: \{message}")
+        }
+        @socket.addr_port(local_addr)
+      } else {
+        port
+      }
+      if actual_port < 0 {
+        let message = socket_error_message()
+        ignore(@socket.close(handle))
+        raise call.error("tcp.listen: \{message}")
+      }
+      make_tcp_listener(TcpListener::new("\{host}:\{actual_port}", handle))
+    }
   }
-  let actual_port = if port == 0 { frost_tcp_local_port(handle) } else { port }
-  if actual_port < 0 {
-    frost_tcp_close(handle)
-    raise call.error("tcp.listen: \{socket_error_message()}")
-  }
-  make_tcp_listener(TcpListener::new("\{host}:\{actual_port}", handle))
 }
 
 ///|
