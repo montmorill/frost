@@ -1,5 +1,5 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "amistozy/frost/cmd/ffi"
+package "amistozy/frost/examples/ffi"
 
 // Values
 

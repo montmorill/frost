@@ -1,0 +1,11 @@
+// Frost interface for the TCP standard library module.
+//
+// The host must have registered the `tcp.*` foreign symbols (through
+// `register_tcp`). Loading this module answers an env namespace:
+//
+//   $tcp = ./std/tcp;
+//   $stream = $tcp.connect($address);
+//   $stream.write("ping\n");
+//   > $stream.read_line;
+
+extern connect($address) = "tcp.connect";

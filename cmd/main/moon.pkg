@@ -1,6 +1,6 @@
 import {
   "amistozy/frost",
-  "amistozy/frost/std/math",
+  "amistozy/frost/std/math" @std_math,
   "moonbitlang/core/argparse",
   "moonbitlang/core/async/fs",
   "moonbitlang/core/async/os_error",

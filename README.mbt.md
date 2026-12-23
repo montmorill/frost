@@ -18,8 +18,8 @@ From a checkout:
 ```text
 moon run cmd/main -- examples/tour.frost   # run one script
 moon run cmd/examples                      # run every example
-moon run cmd/ffi                           # run the host FFI example
-moon run cmd/tcp --target native           # run the real TcpStream FFI example (native)
+moon run examples/ffi                      # run the host FFI example
+moon run examples/tcp --target native      # run the real TcpStream FFI example (native)
 moon run cmd/main -- -e "1 + 2 * 3"        # evaluate one expression
 moon run cmd/main                          # start the REPL
 moon test                                  # run the test suite
@@ -53,17 +53,25 @@ frost> @{1, 2, 3}.map(&double)
 
 ## Standard library
 
-Frost's standard library lives under `std/`, one directory per module. Each
-module pairs its Frost interface file with the MoonBit host package that backs
-it, so the module path and the MoonBit package name agree:
+Frost's standard library lives under `std/`, one directory and MoonBit package
+per module. Each module directory pairs a `host.mbt` MoonBit host file with
+its `<module>.frost` Frost interface, so the module path and the MoonBit package
+name agree:
 
 ```text
 std/
-  math/
-    math.frost   Frost module: extern declarations and constants
-    host.mbt     MoonBit host functions and register_math
-    moon.pkg     package `amistozy/frost/std/math`
+  math/              package `amistozy/frost/std/math`
+    host.mbt         MoonBit host functions and register_math
+    math.frost       Frost module: extern declarations and constants
+  tcp/               package `amistozy/frost/std/tcp` (native only)
+    host.mbt         TcpStream host object and register_tcp
+    tcp.frost        Frost module: tcp.connect declaration
+    stub.c           native blocking socket stub
 ```
+
+Module paths are `./std/math` and `./std/tcp`. MoonBit's compiler ignores the
+`.frost` files; `tcp/` is limited to the native target in its `moon.pkg`, while
+`math/` builds on every target.
 
 The CLI registers the standard library hosts when it creates an interpreter, so
 a script can load a module by its relative path from the checkout:
@@ -78,6 +86,12 @@ moon run cmd/main -- -e '$m = ./std/math; @{$m.$pi, $m.sin(0.5), $m.exp(1)}'
 `$e`. The functions are registered as pure foreign functions: they take numeric
 arguments positionally, never call back into Frost, and are linked by `extern`
 declarations in `math.frost`.
+
+`tcp` is a native-only host library: import `amistozy/frost/std/tcp` and call
+`register_tcp(interpreter)` before loading `tcp.frost` or writing an `extern`
+declaration for `tcp.connect`. It returns a `TcpStream` env object with
+`$address` and the methods `&write($text)`, `&read_line`, `&close` and
+`&is_closed`. `examples/tcp` is the runnable demo with a loopback echo server.
 
 ## A first program
 
@@ -957,9 +971,9 @@ already-evaluated arguments to tail calls, so recursion stays flat.
 | `cmd/main/main.mbt` | CLI: script, `-e`, standard input and REPL. |
 | `cmd/golden/main.mbt` | Replays `golden/cli.jsonl`. |
 | `cmd/examples/main.mbt` | Runs every `examples/*.frost`. |
-| `cmd/ffi/main.mbt` | Runnable host FFI example: native functions, host objects, a loopback `TcpStream`, callbacks and host calls. |
-| `cmd/tcp/` | Native-only real `TcpStream` host FFI example over blocking OS sockets and a C stub, with a loopback echo server. |
-| `std/` | Standard library modules: Frost interfaces plus their MoonBit host packages (`std/math` for math). |
+| `examples/ffi/` | Runnable host FFI example: native functions, host objects, a loopback `TcpStream`, callbacks and host calls. |
+| `examples/tcp/` | Native-only demo of the `std/tcp` `TcpStream` host FFI, with a loopback echo server. |
+| `std/` | Standard library modules (`std/math`, `std/tcp`), each a MoonBit package pairing `host.mbt` with `<module>.frost`. |
 | `editors/vscode/` | TextMate grammar and language configuration. |
 
 ### Public API
@@ -990,7 +1004,7 @@ the source line and caret.
 
 The host can install native functions and values, build and inspect Frost values,
 call Frost functions, and call Frost callbacks from native code. A complete,
-runnable program is in `cmd/ffi/main.mbt` (`moon run cmd/ffi`).
+runnable program is in `examples/ffi/main.mbt` (`moon run examples/ffi`).
 
 ```moonbit nocheck
 ///|
@@ -1060,10 +1074,10 @@ propagating through evaluation) or a resident event loop in another thread;
 MoonBit's single-threaded runtime does not currently expose the latter as a
 user API.
 
-`cmd/tcp` therefore demonstrates a real synchronous `TcpStream` FFI on native
+`std/tcp` therefore provides a real synchronous `TcpStream` FFI on native
 targets: the host object wraps blocking OS sockets implemented in a small C
-`native-stub`, and a plain OS thread serves the loopback echo server for the
-example. `cmd/ffi` keeps the in-memory loopback version so it stays
+`native-stub`, and `examples/tcp` runs it against a loopback echo server in a
+plain OS thread. `examples/ffi` keeps the in-memory loopback version so it stays
 target-independent.
 
 - Host constructors are `Value::nil`, `from_bool`, `from_number`, `from_string`,

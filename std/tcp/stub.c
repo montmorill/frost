@@ -1,21 +1,18 @@
-// Blocking OS sockets behind the TcpStream host FFI example.
+// Blocking OS sockets behind the Frost TcpStream host FFI.
 //
-// MoonBit's own socket support is asynchronous and the Frost host FFI is
-// synchronous, so the example talks to the operating system's blocking socket
-// API directly through a native stub. The echo server runs in a plain OS
-// thread that never touches MoonBit values.
+// MoonBit's own socket support is asynchronous and Frost host FFI callbacks are
+// synchronous, so the TcpStream host object talks to the operating system's
+// blocking socket API directly through this native stub.
 
 #include <moonbit.h>
 
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <winsock2.h>
 #include <ws2tcpip.h>
-#include <windows.h>
 #if defined(_MSC_VER)
 #pragma comment(lib, "ws2_32.lib")
 #endif
@@ -43,7 +40,6 @@ static void frost_format_error(const char *what, int code, char *out, size_t out
 #include <netdb.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
-#include <pthread.h>
 #include <sys/socket.h>
 #include <sys/types.h>
 #include <unistd.h>
@@ -65,29 +61,6 @@ static void frost_clear_error(void) {
 
 static void frost_set_error_text(const char *what, int code) {
   frost_format_error(what, code, frost_last_error, sizeof(frost_last_error));
-}
-
-static int frost_send_all(frost_socket_t sock, const uint8_t *data, int32_t len) {
-  int32_t sent = 0;
-  while (sent < len) {
-    int flags = 0;
-#ifdef MSG_NOSIGNAL
-    flags = MSG_NOSIGNAL;
-#endif
-    int written = (int)send(sock, (const char *)(data + sent), len - sent, flags);
-    if (written <= 0) {
-      int code = frost_sock_error_code();
-#ifndef _WIN32
-      if (code == EINTR) {
-        continue;
-      }
-#endif
-      frost_set_error_text("send", code);
-      return -1;
-    }
-    sent += written;
-  }
-  return 0;
 }
 
 MOONBIT_FFI_EXPORT
@@ -151,7 +124,26 @@ int32_t frost_tcp_send(int64_t handle, moonbit_bytes_t data) {
   frost_clear_error();
   frost_socket_t sock = (frost_socket_t)(intptr_t)handle;
   int32_t len = Moonbit_array_length(data);
-  return frost_send_all(sock, data, len);
+  int32_t sent = 0;
+  while (sent < len) {
+    int flags = 0;
+#ifdef MSG_NOSIGNAL
+    flags = MSG_NOSIGNAL;
+#endif
+    int written = (int)send(sock, (const char *)(data + sent), len - sent, flags);
+    if (written <= 0) {
+      int code = frost_sock_error_code();
+#ifndef _WIN32
+      if (code == EINTR) {
+        continue;
+      }
+#endif
+      frost_set_error_text("send", code);
+      return -1;
+    }
+    sent += written;
+  }
+  return 0;
 }
 
 MOONBIT_FFI_EXPORT
@@ -204,97 +196,4 @@ moonbit_bytes_t frost_tcp_last_error(void) {
   moonbit_bytes_t result = moonbit_make_bytes_raw(len);
   memcpy(result, frost_last_error, len);
   return result;
-}
-
-// --- Echo server used by the example -------------------------------------
-
-static frost_socket_t echo_accept_loop(frost_socket_t server) {
-  for (;;) {
-    frost_socket_t conn = accept(server, NULL, NULL);
-    if (conn == FROST_INVALID_SOCKET) {
-      break;
-    }
-    uint8_t buffer[4096];
-    for (;;) {
-      int got = (int)recv(conn, (char *)buffer, sizeof(buffer), 0);
-      if (got <= 0) {
-        break;
-      }
-      if (frost_send_all(conn, buffer, got) < 0) {
-        break;
-      }
-    }
-    frost_sock_close(conn);
-  }
-  frost_sock_close(server);
-  return 0;
-}
-
-#ifdef _WIN32
-static DWORD WINAPI echo_thread_entry(LPVOID arg) {
-  echo_accept_loop((frost_socket_t)(intptr_t)arg);
-  return 0;
-}
-#else
-static void *echo_thread_entry(void *arg) {
-  echo_accept_loop((frost_socket_t)(intptr_t)arg);
-  return NULL;
-}
-#endif
-
-/// Start a loopback TCP echo server on a random port and return the port, or
-/// -1 on failure.
-MOONBIT_FFI_EXPORT
-int32_t frost_tcp_start_echo_server(void) {
-  frost_clear_error();
-  if (frost_ensure_sockets() < 0) {
-    frost_set_error_text("winsock startup", frost_sock_error_code());
-    return -1;
-  }
-  frost_socket_t server = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-  if (server == FROST_INVALID_SOCKET) {
-    frost_set_error_text("socket", frost_sock_error_code());
-    return -1;
-  }
-  int one = 1;
-  setsockopt(server, SOL_SOCKET, SO_REUSEADDR, (const char *)&one, sizeof(one));
-  struct sockaddr_in addr;
-  memset(&addr, 0, sizeof(addr));
-  addr.sin_family = AF_INET;
-  addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-  addr.sin_port = htons(0);
-  if (bind(server, (struct sockaddr *)&addr, sizeof(addr)) != 0) {
-    frost_set_error_text("bind", frost_sock_error_code());
-    frost_sock_close(server);
-    return -1;
-  }
-  if (listen(server, 16) != 0) {
-    frost_set_error_text("listen", frost_sock_error_code());
-    frost_sock_close(server);
-    return -1;
-  }
-  socklen_t addr_len = sizeof(addr);
-  if (getsockname(server, (struct sockaddr *)&addr, &addr_len) != 0) {
-    frost_set_error_text("getsockname", frost_sock_error_code());
-    frost_sock_close(server);
-    return -1;
-  }
-#ifdef _WIN32
-  HANDLE thread = CreateThread(NULL, 0, echo_thread_entry, (LPVOID)(intptr_t)server, 0, NULL);
-  if (thread == NULL) {
-    frost_set_error_text("CreateThread", frost_sock_error_code());
-    frost_sock_close(server);
-    return -1;
-  }
-  CloseHandle(thread);
-#else
-  pthread_t thread;
-  if (pthread_create(&thread, NULL, echo_thread_entry, (void *)(intptr_t)server) != 0) {
-    frost_set_error_text("pthread_create", errno);
-    frost_sock_close(server);
-    return -1;
-  }
-  pthread_detach(thread);
-#endif
-  return (int32_t)ntohs(addr.sin_port);
 }

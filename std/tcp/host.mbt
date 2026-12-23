@@ -1,11 +1,7 @@
-// A runnable TcpStream host FFI example on native targets.
-//
-// MoonBit's own socket package is asynchronous (`@socket`), while Frost's host
-// FFI callbacks are synchronous: a `NativeFn` cannot await, and a completed
-// `@async.run_async_main` session tears down its event loop (and the IoHandles
-// registered on it) before the next synchronous call. This example therefore
-// backs `TcpStream` with blocking OS sockets through a small C stub. The stub
-// also runs a loopback echo server so the example is self-contained.
+// Host-side implementation of the Frost TCP standard library module. It backs
+// `TcpStream` objects with blocking OS sockets through a native C stub; see
+// `stub.c` and the async notes in the README for why MoonBit's async sockets
+// cannot back synchronous host FFI callbacks.
 
 ///|
 #borrow(host)
@@ -28,9 +24,6 @@ extern "C" fn frost_tcp_has_error() -> Int32 = "frost_tcp_has_error"
 extern "C" fn frost_tcp_last_error() -> Bytes = "frost_tcp_last_error"
 
 ///|
-extern "C" fn frost_tcp_start_echo_server() -> Int32 = "frost_tcp_start_echo_server"
-
-///|
 /// The last socket error reported by the stub, as Frost diagnostics text.
 fn socket_error_message() -> String {
   if frost_tcp_has_error() != 0 {
@@ -43,7 +36,7 @@ fn socket_error_message() -> String {
 ///|
 /// One connected TCP stream: the OS socket handle, the textual peer address,
 /// receive buffer, EOF and closed state.
-struct TcpStream {
+priv struct TcpStream {
   address : String
   handle : Int64
   mut incoming : String
@@ -211,8 +204,8 @@ fn make_tcp_stream(stream : TcpStream) -> @frost.Value {
 }
 
 ///|
-/// Foreign function `ffi("tcp.connect")`: open a blocking stream to
-/// `host:port` through the OS socket API.
+/// Foreign function `tcp.connect`: open a blocking stream to `host:port`
+/// through the OS socket API.
 fn host_tcp_connect(
   call : @frost.NativeCall,
 ) -> @frost.Value raise @frost.FrostError {
@@ -235,40 +228,9 @@ fn host_tcp_connect(
 }
 
 ///|
-/// Run the real `TcpStream` host FFI example against an in-process echo server.
-fn main {
-  let port = frost_tcp_start_echo_server()
-  if port <= 0 {
-    println("echo server failed: \{socket_error_message()}")
-    return
-  }
-  let interpreter = @frost.Interpreter::new()
+/// Register the `tcp.connect` foreign symbol on `interpreter`. The connection
+/// answers a `TcpStream` host object with `$address` and the native methods
+/// `&write`, `&read_line`, `&close` and `&is_closed`.
+pub fn register_tcp(interpreter : @frost.Interpreter) -> Unit {
   interpreter.define_foreign("tcp.connect", host_tcp_connect)
-  interpreter.define_value(
-    "echo_addr",
-    @frost.Value::from_string("127.0.0.1:\{port}"),
-  )
-
-  let script =
-    #|extern tcp_connect($address) = "tcp.connect";
-    #|$stream = tcp_connect($echo_addr);
-    #|> "tcp peer: "($stream.$address);
-    #|$stream.write("hello tcp\n");
-    #|> "tcp line: "($stream.read_line);
-    #|$stream.write("second line\n");
-    #|> "tcp line: "($stream.read_line);
-    #|$stream.close;
-    #|> "tcp closed: "($stream.is_closed);
-    #|"done"
-  let result = interpreter.eval(script) catch {
-    error => {
-      println("frost error: \{error.message()}")
-      return
-    }
-  }
-  let output = interpreter.take_output()
-  if !output.is_empty() {
-    println(output.trim_end().to_owned())
-  }
-  println("script result: \{interpreter.display(result)}")
 }

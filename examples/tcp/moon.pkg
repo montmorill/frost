@@ -1,6 +1,6 @@
 import {
   "amistozy/frost",
-  "moonbitlang/core/encoding/utf8",
+  "amistozy/frost/std/tcp" @std_tcp,
 }
 
 supported_targets = "native"
