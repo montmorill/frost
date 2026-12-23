@@ -50,6 +50,34 @@ frost> @{1, 2, 3}.map(&double)
 @{2, 4, 6}
 ```
 
+## Standard library
+
+Frost's standard library lives under `std/`, one directory per module. Each
+module pairs its Frost interface file with the MoonBit host package that backs
+it, so the module path and the MoonBit package name agree:
+
+```text
+std/
+  math/
+    math.frost   Frost module: extern declarations and constants
+    host.mbt     MoonBit host functions and register_math
+    moon.pkg     package `amistozy/frost/std/math`
+```
+
+The CLI registers the standard library hosts when it creates an interpreter, so
+a script can load a module by its relative path from the checkout:
+
+```text
+moon run cmd/main -- -e '$m = ./std/math; @{$m.$pi, $m.sin(0.5), $m.exp(1)}'
+```
+
+`math` exports `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `sinh`, `cosh`,
+`tanh`, `asinh`, `acosh`, `atanh`, `exp`, `expm1`, `ln`, `ln_1p`, `log2`,
+`log10`, `cbrt`, `atan2`, `pow`, `hypot`, and the constants `$pi` and
+`$e`. The functions are registered as pure foreign functions: they take numeric
+arguments positionally, never call back into Frost, and are linked by `extern`
+declarations in `math.frost`.
+
 ## A first program
 
 ```frost
@@ -929,6 +957,7 @@ already-evaluated arguments to tail calls, so recursion stays flat.
 | `cmd/golden/main.mbt` | Replays `golden/cli.jsonl`. |
 | `cmd/examples/main.mbt` | Runs every `examples/*.frost`. |
 | `cmd/ffi/main.mbt` | Runnable host FFI example: native functions, host objects, a loopback `TcpStream`, callbacks and host calls. |
+| `std/` | Standard library modules: Frost interfaces plus their MoonBit host packages (`std/math` for math). |
 | `editors/vscode/` | TextMate grammar and language configuration. |
 
 ### Public API

@@ -386,6 +386,7 @@ fn interpreter_for(
 ) -> @frost.Interpreter {
   let interpreter = @frost.Interpreter::with_loader(make_module_loader(table))
   interpreter.set_base_dir(base_dir)
+  @math.register_math(interpreter)
   interpreter
 }
 

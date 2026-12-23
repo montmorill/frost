@@ -1,0 +1,36 @@
+// Frost math standard library.
+//
+// The host must have registered the `math.*` foreign symbols (the CLI does so
+// through `register_math`). Loading this module answers an env namespace:
+//
+//   $math = ./std/math;
+//   > @{$math.$pi, $math.sin(0.5), $math.exp(1)};
+//
+// Every function takes positional number arguments; the declarations fix the
+// arity.
+
+extern sin($x) = "math.sin";
+extern cos($x) = "math.cos";
+extern tan($x) = "math.tan";
+extern asin($x) = "math.asin";
+extern acos($x) = "math.acos";
+extern atan($x) = "math.atan";
+extern sinh($x) = "math.sinh";
+extern cosh($x) = "math.cosh";
+extern tanh($x) = "math.tanh";
+extern asinh($x) = "math.asinh";
+extern acosh($x) = "math.acosh";
+extern atanh($x) = "math.atanh";
+extern exp($x) = "math.exp";
+extern expm1($x) = "math.expm1";
+extern ln($x) = "math.ln";
+extern ln_1p($x) = "math.ln_1p";
+extern log2($x) = "math.log2";
+extern log10($x) = "math.log10";
+extern cbrt($x) = "math.cbrt";
+
+extern atan2($y, $x) = "math.atan2";
+extern pow($x, $y) = "math.pow";
+extern hypot($x, $y) = "math.hypot";
+
+$pi = 3.14159265358979323846, $e = 2.71828182845904523536;
