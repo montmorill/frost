@@ -5,11 +5,20 @@
 pub type NativeFn = (NativeCall) -> Value raise FrostError
 
 ///|
+/// One registered foreign symbol: the host function and whether it promises to
+/// read only its arguments and receiver (`Pure`) or may call back into Frost
+/// (`Callback`).
+priv struct ForeignEntry {
+  handler : NativeFn
+  shape : BuiltinShape
+}
+
+///|
 /// The interpreter's foreign symbol table: host functions keyed by the symbol a
-/// Frost `extern` declaration or `ffi(symbol)` lookup names. Entries are the
-/// native functions themselves; a callable value is built when a lookup needs
+/// Frost `extern` declaration or `ffi(symbol)` lookup names. Entries carry the
+/// native function and its shape; a callable value is built when a lookup needs
 /// one.
-type ForeignTable = @sorted_map.SortedMap[String, NativeFn]
+type ForeignTable = @sorted_map.SortedMap[String, ForeignEntry]
 
 ///|
 /// The empty foreign table an interpreter starts with.
@@ -179,8 +188,20 @@ pub fn Value::from_native_method(name : String, function : NativeFn) -> Value {
 /// builtin is stored. It runs as a callback builtin, so it always receives the
 /// caller's frame and may call back into Frost.
 fn native_entry(name : String, function : NativeFn) -> Value {
+  native_entry_with_shape(name, function, Callback)
+}
+
+///|
+/// Wrap a host function with the given builtin shape. A `Pure` entry runs on the
+/// fast paths that skip the call record and dot frame, so its function must not
+/// call back into Frost or depend on the frame a dot form would open.
+fn native_entry_with_shape(
+  name : String,
+  function : NativeFn,
+  shape : BuiltinShape,
+) -> Value {
   Value::function(
-    Builtin(name, Callback, call => {
+    Builtin(name, shape, call => {
       let native : NativeCall = { call, }
       function(native)
     }),
@@ -273,11 +294,11 @@ fn Interpreter::lookup_foreign(
   self : Interpreter,
   symbol : String,
   pos : Position,
-) -> NativeFn raise FrostError {
-  guard self.foreigns.get(symbol) is Some(function) else {
+) -> ForeignEntry raise FrostError {
+  guard self.foreigns.get(symbol) is Some(entry) else {
     raise eval_error(pos, "unknown foreign function `\{symbol}`")
   }
-  function
+  entry
 }
 
 ///|
@@ -293,15 +314,15 @@ fn foreign_entry(
   arity : Int32,
   pos : Position,
 ) -> Value raise FrostError {
-  let function = interp.lookup_foreign(symbol, pos)
+  let entry = interp.lookup_foreign(symbol, pos)
   Value::function(
-    Builtin(name, Callback, call => {
+    Builtin(name, entry.shape, call => {
       let count = call.arguments.length()
       if count != arity {
         arity_error(name, arity, count, call.pos)
       }
       let native : NativeCall = { call, }
-      function(native)
+      (entry.handler)(native)
     }),
   )
 }
@@ -311,12 +332,36 @@ fn foreign_entry(
 /// separate namespace from Frost's `&` names: Frost reaches them through
 /// `extern` declarations or the `ffi` builtin. A later registration under the
 /// same symbol replaces what later declarations and `ffi` lookups see.
+///
+/// The function runs as a callback builtin, so it may call back into Frost with
+/// `NativeCall::invoke` and sees the frame a dot form opened.
 pub fn Interpreter::define_foreign(
   self : Interpreter,
   symbol : String,
   function : NativeFn,
 ) -> Unit {
-  self.foreigns = self.foreigns.insert(symbol, function)
+  self.foreigns = self.foreigns.insert(symbol, {
+    handler: function,
+    shape: Callback,
+  })
+}
+
+///|
+/// Like `define_foreign`, but registers `function` as a pure foreign function:
+/// it promises to read only its arguments and receiver, without calling
+/// `NativeCall::invoke` or depending on the frame a dot form would open. Direct
+/// and dot calls linked with an `extern` declaration then take the same fast
+/// path as `Pure` builtins, skipping the call record and dot frame. A later
+/// registration under the same symbol replaces the earlier one and its shape.
+pub fn Interpreter::define_foreign_pure(
+  self : Interpreter,
+  symbol : String,
+  function : NativeFn,
+) -> Unit {
+  self.foreigns = self.foreigns.insert(symbol, {
+    handler: function,
+    shape: Pure,
+  })
 }
 
 ///|

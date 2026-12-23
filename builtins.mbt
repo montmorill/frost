@@ -1321,6 +1321,8 @@ fn builtin_ffi(call : BuiltinCall) -> Value raise FrostError {
   let { interp, pos, .. } = call
   let arguments = expect_arguments(call, "ffi", 1)
   let symbol = expect_string(arguments[0], "ffi", pos)
-  let function = interp.lookup_foreign(symbol, pos)
-  callable_from_entry(native_entry(symbol, function))
+  let entry = interp.lookup_foreign(symbol, pos)
+  callable_from_entry(
+    native_entry_with_shape(symbol, entry.handler, entry.shape),
+  )
 }

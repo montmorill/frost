@@ -1003,6 +1003,12 @@ fn run_host() -> Unit raise @frost.FrostError {
   table is separate from `&` names, so foreign functions are only visible where
   the program asks for them. A later registration under the same symbol is what
   later declarations and `ffi` lookups see.
+- `define_foreign_pure(symbol, fn)` registers the same way but promises `fn`
+  reads only its arguments and receiver: it must not call `NativeCall::invoke`
+  or depend on the frame a dot form opens. Calls to `extern`-linked functions
+  from a pure symbol take the same fast path as `Pure` builtins, skipping the
+  call record and dot frame. A later registration replaces both the function
+  and its shape.
 - A `NativeCall` carries the call's `arguments()` (a fresh array),
   `argument(index)`, `receiver()`, `position()`, `error(message)` to build a
   runtime error at the call site, and `invoke(function, args)` to call a Frost

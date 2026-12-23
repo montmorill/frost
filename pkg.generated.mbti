@@ -20,6 +20,7 @@ type Interpreter
 pub fn Interpreter::call(Self, String, Array[Value]) -> Value raise FrostError
 pub fn Interpreter::call_value(Self, Value, Array[Value]) -> Value raise FrostError
 pub fn Interpreter::define_foreign(Self, String, (NativeCall) -> Value raise FrostError) -> Unit
+pub fn Interpreter::define_foreign_pure(Self, String, (NativeCall) -> Value raise FrostError) -> Unit
 pub fn Interpreter::define_function(Self, String, (NativeCall) -> Value raise FrostError) -> Unit
 pub fn Interpreter::define_value(Self, String, Value) -> Unit
 pub fn Interpreter::display(Self, Value) -> String raise FrostError

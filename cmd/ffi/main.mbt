@@ -201,7 +201,7 @@ fn main {
   // Host to Frost: bind `&add`, `&host_map`, `$greeting` and `$origin`.
   interpreter.define_function("add", host_add)
   interpreter.define_function("host_map", host_map)
-  interpreter.define_foreign("multiply", host_multiply)
+  interpreter.define_foreign_pure("multiply", host_multiply)
   interpreter.define_foreign("tcp.connect", host_tcp_connect)
   interpreter.define_value(
     "greeting",

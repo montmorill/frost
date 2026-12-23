@@ -405,3 +405,46 @@ test "extern declarations check arity and missing symbols" {
   let (message, _) = ffi_runtime_error(interpreter, "inc(1)")
   assert_eq(message, "cannot call a value of type nil")
 }
+
+///|
+test "pure foreign functions link and convert like callback ones" {
+  let interpreter = @frost.Interpreter::new()
+  interpreter.define_foreign_pure("math.double", call => {
+    match call.argument(0) {
+      Some(value) =>
+        match value.as_number() {
+          Some(number) => @frost.Value::from_number(number * 2.0)
+          None => raise call.error("math.double expects a number")
+        }
+      None => raise call.error("math.double expects a number")
+    }
+  })
+  assert_eq(
+    interpreter
+    .eval("extern double($x) = \"math.double\"; double(21)")
+    .display(),
+    "42",
+  )
+  assert_eq(interpreter.eval("ffi(\"math.double\").call(21)").display(), "42")
+  let (message, _) = ffi_runtime_error(
+    interpreter, "extern double($x) = \"math.double\"; double(21, 1)",
+  )
+  assert_eq(message, "`double` expects 1 argument(s), got 2")
+  // A later registration replaces the function and its shape.
+  interpreter.define_foreign("math.double", call => {
+    match call.argument(0) {
+      Some(value) =>
+        match value.as_number() {
+          Some(number) => @frost.Value::from_number(number + 1.0)
+          None => raise call.error("math.double expects a number")
+        }
+      None => raise call.error("math.double expects a number")
+    }
+  })
+  assert_eq(
+    interpreter
+    .eval("extern double($x) = \"math.double\"; double(21)")
+    .display(),
+    "22",
+  )
+}
