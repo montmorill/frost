@@ -144,7 +144,14 @@ pub fn Value::get_field(self : Value, name : String) -> Value? {
 /// otherwise empty scope, so it is a data value the host can pass to Frost,
 /// return from a native function, or store in a vector or map.
 pub fn Value::from_native(name : String, function : NativeFn) -> Value {
-  Value::env(empty_env_table.insert("&call", native_entry(name, function)))
+  callable_from_entry(native_entry(name, function))
+}
+
+///|
+/// The callable value wrapping a raw function entry: the entry under `&call`
+/// in an otherwise empty scope.
+fn callable_from_entry(entry : Value) -> Value {
+  Value::env(empty_env_table.insert("&call", entry))
 }
 
 ///|
@@ -244,6 +251,20 @@ fn readable_value(env : Env, value : Value) -> Value {
   } else {
     value
   }
+}
+
+///|
+/// Register a host function under a foreign symbol for Frost's `ffi` builtin:
+/// `&f = ffi("math.add")` answers a callable value backed by `function`. Foreign
+/// symbols are a separate namespace from Frost's `&` names and are reachable
+/// only when a program asks for them with `ffi`; a later registration under the
+/// same symbol replaces what later `ffi` calls see.
+pub fn Interpreter::define_foreign(
+  self : Interpreter,
+  symbol : String,
+  function : NativeFn,
+) -> Unit {
+  self.foreigns = self.foreigns.insert(symbol, native_entry(symbol, function))
 }
 
 ///|

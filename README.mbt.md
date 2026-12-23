@@ -740,10 +740,10 @@ to keep reading multi-line input.
 
 Method builtins read a subject as `self`; the usual spelling is a dot
 (`$xs.push($x)`, `$m.set("k", 1)`, `"a".to_upper`). A plain call uses the
-subject of the frame that wrote it. Eight more take no subject: `print`,
-`println`, `assert`, `error`, `range`, `make`, `makei` and `singleton`. Most
-methods are thin wrappers over the MoonBit standard library method of the same
-name.
+subject of the frame that wrote it. Nine more take no subject: `print`,
+`println`, `assert`, `error`, `ffi`, `range`, `make`, `makei` and `singleton`.
+Most methods are thin wrappers over the MoonBit standard library method of the
+same name.
 
 A builtin is a function under an `&` name. A dot on an ordinary value starts
 from the builtin table, so a local `length($xs) = 99` does not change
@@ -767,6 +767,21 @@ current subject and `nil.f()` calls `f` from the current frame.
 
 An env can answer `str` itself; a `str` that renders its own env stops at a depth
 limit, and an env without one renders as `<env>`.
+
+### Foreign functions
+
+| Call | Arguments | Description |
+| --- | --- | --- |
+| `ffi($symbol)` | 1 | Look up the host foreign function registered under `$symbol` and answer a callable value; an unknown symbol is a runtime error. |
+
+Foreign functions live in a symbol table separate from Frost's `&` names, so a
+program asks for one explicitly with `ffi` and binds the answer to an `&` name
+to call it:
+
+```frost
+&add = ffi("math.add");
+> add(1, 2);
+```
 
 ### Vectors
 
@@ -898,7 +913,7 @@ already-evaluated arguments to tail calls, so recursion stays flat.
 | `cmd/main/main.mbt` | CLI: script, `-e`, standard input and REPL. |
 | `cmd/golden/main.mbt` | Replays `golden/cli.jsonl`. |
 | `cmd/examples/main.mbt` | Runs every `examples/*.frost`. |
-| `cmd/ffi/main.mbt` | Runnable host FFI example: native functions, host objects, callbacks and host calls. |
+| `cmd/ffi/main.mbt` | Runnable host FFI example: native functions, host objects, a loopback `TcpStream`, callbacks and host calls. |
 | `editors/vscode/` | TextMate grammar and language configuration. |
 
 ### Public API
@@ -965,6 +980,11 @@ fn run_host() -> Unit raise @frost.FrostError {
   binding. `get_function(name)` and `get_value(name)` read `&name` / `$name`
   back; `call(name, args)` calls `&name`, and `call_value(function, args)` calls
   a callable value. Host-initiated calls use line 1, column 1 as their position.
+- `define_foreign(symbol, fn)` registers a native function under a foreign
+  symbol. Frost reaches it with `&f = ffi("symbol")` (or
+  `ffi("symbol").call(...)`); the symbol table is separate from `&` names, so
+  foreign functions are only visible where the program asks for them. A later
+  registration under the same symbol is what later `ffi` lookups see.
 - A `NativeCall` carries the call's `arguments()` (a fresh array),
   `argument(index)`, `receiver()`, `position()`, `error(message)` to build a
   runtime error at the call site, and `invoke(function, args)` to call a Frost

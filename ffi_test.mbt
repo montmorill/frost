@@ -257,3 +257,66 @@ test "host env methods receive their object" {
   assert_eq(interpreter.eval("$object.read_x").display(), "5")
   assert_eq(interpreter.eval("$m = $object.&read_x; $m.call").display(), "5")
 }
+
+///|
+test "Frost looks up foreign functions with ffi" {
+  let interpreter = @frost.Interpreter::new()
+  interpreter.define_foreign("math.add", call => {
+    match (call.argument(0), call.argument(1)) {
+      (Some(left), Some(right)) =>
+        match (left.as_number(), right.as_number()) {
+          (Some(a), Some(b)) => @frost.Value::from_number(a + b)
+          _ => raise call.error("math.add expects numbers")
+        }
+      _ => raise call.error("math.add expects two arguments")
+    }
+  })
+  assert_eq(
+    interpreter.eval("&add = ffi(\"math.add\"); add(20, 22)").display(),
+    "42",
+  )
+  assert_eq(interpreter.eval("ffi(\"math.add\").call(1, 2)").display(), "3")
+  let (message, _) = ffi_runtime_error(interpreter, "ffi(\"missing\")")
+  assert_eq(message, "unknown foreign function `missing`")
+  let (message, _) = ffi_runtime_error(interpreter, "ffi(1)")
+  assert_eq(message, "`ffi` expects a string, got number")
+  let (message, _) = ffi_runtime_error(interpreter, "ffi")
+  assert_eq(message, "`ffi` expects 1 argument(s), got 0")
+  // A later registration replaces what later lookups answer.
+  interpreter.define_foreign("answer", _ => @frost.Value::from_number(1.0))
+  assert_eq(interpreter.eval("ffi(\"answer\").call").display(), "1")
+  interpreter.define_foreign("answer", _ => @frost.Value::from_number(2.0))
+  assert_eq(interpreter.eval("ffi(\"answer\").call").display(), "2")
+}
+
+///|
+test "foreign functions invoke callbacks and report call positions" {
+  let interpreter = @frost.Interpreter::new()
+  interpreter.define_foreign("apply", call => {
+    let arguments = call.arguments()
+    guard arguments.length() == 2 else {
+      raise call.error("apply expects two arguments")
+    }
+    call.invoke(arguments[0], [arguments[1]])
+  })
+  interpreter.define_foreign("explode", call => raise call.error("boom"))
+  assert_eq(
+    interpreter
+    .eval("&apply = ffi(\"apply\"); apply({ $x -> $x * 2 }, 21)")
+    .display(),
+    "42",
+  )
+  assert_eq(
+    interpreter
+    .eval(
+      "&apply = ffi(\"apply\"); @{1, 2}.map { $x -> apply({ $y -> $y + 10 }, $x) }",
+    )
+    .display(),
+    "@{11, 12}",
+  )
+  ignore(interpreter.eval("&explode = ffi(\"explode\")"))
+  let (message, position) = ffi_runtime_error(interpreter, "explode")
+  assert_eq(message, "boom")
+  assert_eq(position.line(), 1)
+  assert_eq(position.column(), 1)
+}

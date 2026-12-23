@@ -6,6 +6,7 @@ package "amistozy/frost/cmd/ffi"
 // Errors
 
 // Types and methods
+type TcpStream
 
 // Type aliases
 

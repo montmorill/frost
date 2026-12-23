@@ -200,6 +200,7 @@ fn plain_builtins() -> Array[BuiltinEntry] {
     ("range", Pure, builtin_range),
     ("assert", Pure, builtin_assert),
     ("error", Pure, builtin_error),
+    ("ffi", Pure, builtin_ffi),
   ]
 }
 
@@ -1311,4 +1312,17 @@ fn builtin_error(call : BuiltinCall) -> Value raise FrostError {
   let arguments = expect_arguments(call, "error", 1)
   let text = interp.display_in(caller, arguments[0], pos)
   raise eval_error(pos, text)
+}
+
+///|
+/// Look up a host-registered foreign function by symbol and answer it as a
+/// callable value. A missing symbol is a runtime error at the lookup.
+fn builtin_ffi(call : BuiltinCall) -> Value raise FrostError {
+  let { interp, pos, .. } = call
+  let arguments = expect_arguments(call, "ffi", 1)
+  let symbol = expect_string(arguments[0], "ffi", pos)
+  guard interp.foreigns.get(symbol) is Some(entry) else {
+    raise eval_error(pos, "unknown foreign function `\{symbol}`")
+  }
+  callable_from_entry(entry)
 }

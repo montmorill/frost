@@ -54,6 +54,10 @@ struct Interpreter {
   mut modules : EnvTable
   /// Canonical ids currently being evaluated, outermost first, for cycles.
   module_stack : Array[String]
+  /// Host functions registered under foreign symbols, reachable from Frost only
+  /// through the `ffi` builtin. Each entry is the raw function value the symbol
+  /// names.
+  mut foreigns : EnvTable
 }
 
 ///|
@@ -78,6 +82,7 @@ fn Interpreter::make(
     module_base,
     modules: empty_env_table,
     module_stack: [],
+    foreigns: empty_env_table,
   }
 }
 

@@ -555,6 +555,10 @@ The standard environment provides at least these names and contracts:
 - Output/errors: `print` and `println` write text and answer `nil`; `assert`
   raises a runtime error when its first argument is falsy and answers `nil`
   otherwise; `error` raises a runtime error with its rendered message.
+- Foreign functions: `ffi(symbol)` looks a host-registered foreign function up
+  by string symbol and answers a callable value; an unknown symbol or a
+  non-string argument is a runtime error. The foreign symbol table is separate
+  from ordinary `&` names.
 - Values: `str`, `type`, `length`, `is_empty`, equality/order operators, and
   collection/string builtins described in the README's Builtins reference.
 - Vectors: `get`, `set`, `push`, `pop`, `peek`, `concat`, `slice`, `take`,
