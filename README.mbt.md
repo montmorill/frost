@@ -770,13 +770,28 @@ limit, and an env without one renders as `<env>`.
 
 ### Foreign functions
 
+A host function is linked to a Frost name with an `extern` declaration:
+
+```frost
+extern add($a, $b) = "math.add";
+> add(1, 2);
+```
+
+`extern name($a, $b) = "symbol";` binds `&name` to the host function registered
+under the string symbol. The parameter list gives the declared arity: calling
+`name` with any other number of positional arguments is a runtime error at the
+call site. The declaration is resolved when it is evaluated (module load for a
+module), so an unknown symbol is a runtime error at the declaration.
+`extern name = "symbol";` (or `extern name() = "symbol";`) declares a
+zero-argument function, and a declaration may appear anywhere a binding can.
+
+Foreign functions live in a symbol table separate from Frost's `&` names. The
+builtin `ffi($symbol)` looks one up dynamically instead and answers a callable
+value; an unknown symbol is a runtime error:
+
 | Call | Arguments | Description |
 | --- | --- | --- |
 | `ffi($symbol)` | 1 | Look up the host foreign function registered under `$symbol` and answer a callable value; an unknown symbol is a runtime error. |
-
-Foreign functions live in a symbol table separate from Frost's `&` names, so a
-program asks for one explicitly with `ffi` and binds the answer to an `&` name
-to call it:
 
 ```frost
 &add = ffi("math.add");
@@ -981,10 +996,13 @@ fn run_host() -> Unit raise @frost.FrostError {
   back; `call(name, args)` calls `&name`, and `call_value(function, args)` calls
   a callable value. Host-initiated calls use line 1, column 1 as their position.
 - `define_foreign(symbol, fn)` registers a native function under a foreign
-  symbol. Frost reaches it with `&f = ffi("symbol")` (or
-  `ffi("symbol").call(...)`); the symbol table is separate from `&` names, so
-  foreign functions are only visible where the program asks for them. A later
-  registration under the same symbol is what later `ffi` lookups see.
+  symbol. Frost links it declaratively with
+  `extern f($a, $b) = "symbol"`, which binds `&f` when the declaration is
+  evaluated and checks the declared arity at each call, or reaches it
+  dynamically with `&f = ffi("symbol")` / `ffi("symbol").call(...)`. The symbol
+  table is separate from `&` names, so foreign functions are only visible where
+  the program asks for them. A later registration under the same symbol is what
+  later declarations and `ffi` lookups see.
 - A `NativeCall` carries the call's `arguments()` (a fresh array),
   `argument(index)`, `receiver()`, `position()`, `error(message)` to build a
   runtime error at the call site, and `invoke(function, args)` to call a Frost

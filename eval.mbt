@@ -54,10 +54,10 @@ struct Interpreter {
   mut modules : EnvTable
   /// Canonical ids currently being evaluated, outermost first, for cycles.
   module_stack : Array[String]
-  /// Host functions registered under foreign symbols, reachable from Frost only
-  /// through the `ffi` builtin. Each entry is the raw function value the symbol
-  /// names.
-  mut foreigns : EnvTable
+  /// Host functions registered under foreign symbols. Frost reaches them
+  /// through `extern` declarations or the `ffi` builtin; both resolve symbols
+  /// through `lookup_foreign`, so registration and misses behave the same way.
+  mut foreigns : ForeignTable
 }
 
 ///|
@@ -82,7 +82,7 @@ fn Interpreter::make(
     module_base,
     modules: empty_env_table,
     module_stack: [],
-    foreigns: empty_env_table,
+    foreigns: empty_foreign_table,
   }
 }
 
@@ -449,6 +449,8 @@ fn eval_core(
     CBoolLit(value) => Value::boolean(value)
     CNumberLit(value) | CStringLit(value) => value
     CModulePath(path) => interp.load_module(path, node.pos)
+    CForeign(name, symbol, arity) =>
+      foreign_entry(interp, name, symbol, arity, node.pos)
     CInterpolated(pieces) => {
       let builder = StringBuilder()
       for piece in pieces {

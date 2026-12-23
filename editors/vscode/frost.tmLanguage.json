@@ -103,7 +103,7 @@
         },
         {
           "name": "keyword.control.frost",
-          "match": "\\b(if|else|then)\\b"
+          "match": "\\b(if|else|then|extern)\\b"
         },
         {
           "name": "keyword.control.frost",

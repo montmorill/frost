@@ -320,3 +320,88 @@ test "foreign functions invoke callbacks and report call positions" {
   assert_eq(position.line(), 1)
   assert_eq(position.column(), 1)
 }
+
+///|
+test "extern declarations link host foreign functions" {
+  let interpreter = @frost.Interpreter::new()
+  interpreter.define_foreign("math.add", call => {
+    match (call.argument(0), call.argument(1)) {
+      (Some(left), Some(right)) =>
+        match (left.as_number(), right.as_number()) {
+          (Some(a), Some(b)) => @frost.Value::from_number(a + b)
+          _ => raise call.error("math.add expects numbers")
+        }
+      _ => raise call.error("math.add expects two arguments")
+    }
+  })
+  assert_eq(
+    interpreter.eval("extern add($a, $b) = \"math.add\"; add(20, 22)").display(),
+    "42",
+  )
+  // The declaration binds an ordinary `&add`, reachable as a callable value.
+  assert_eq(interpreter.eval("&add.call(1, 2)").display(), "3")
+  // A later host registration is what a later declaration sees.
+  interpreter.define_foreign("answer", _ => @frost.Value::from_number(1.0))
+  assert_eq(
+    interpreter.eval("extern answer = \"answer\"; answer").display(),
+    "1",
+  )
+  interpreter.define_foreign("answer", _ => @frost.Value::from_number(2.0))
+  assert_eq(
+    interpreter.eval("extern answer = \"answer\"; answer").display(),
+    "2",
+  )
+  // An empty parameter list can also be written `()`.
+  assert_eq(
+    interpreter.eval("extern answer() = \"answer\"; answer").display(),
+    "2",
+  )
+}
+
+///|
+test "extern declarations check arity and missing symbols" {
+  let interpreter = @frost.Interpreter::new()
+  interpreter.define_foreign("math.add", call => {
+    match (call.argument(0), call.argument(1)) {
+      (Some(left), Some(right)) =>
+        match (left.as_number(), right.as_number()) {
+          (Some(a), Some(b)) => @frost.Value::from_number(a + b)
+          _ => raise call.error("math.add expects numbers")
+        }
+      _ => raise call.error("math.add expects two arguments")
+    }
+  })
+  let (message, position) = ffi_runtime_error(
+    interpreter, "extern add($a, $b) = \"math.add\"; add(1)",
+  )
+  assert_eq(message, "`add` expects 2 argument(s), got 1")
+  assert_eq(position.line(), 1)
+  assert_eq(position.column(), 34)
+  let (message, _) = ffi_runtime_error(
+    interpreter, "extern add($a, $b) = \"math.add\"; add(1, 2, 3)",
+  )
+  assert_eq(message, "`add` expects 2 argument(s), got 3")
+  let (message, position) = ffi_runtime_error(
+    interpreter, "extern nope($x) = \"missing\"",
+  )
+  assert_eq(message, "unknown foreign function `missing`")
+  assert_eq(position.line(), 1)
+  assert_eq(position.column(), 1)
+  // A declaration inside a block is local to the block.
+  interpreter.define_foreign("inc", call => {
+    match call.argument(0) {
+      Some(value) =>
+        match value.as_number() {
+          Some(number) => @frost.Value::from_number(number + 1.0)
+          None => raise call.error("inc expects a number")
+        }
+      None => raise call.error("inc expects one argument")
+    }
+  })
+  assert_eq(
+    interpreter.eval("{ extern inc($x) = \"inc\"; inc(1) }").display(),
+    "2",
+  )
+  let (message, _) = ffi_runtime_error(interpreter, "inc(1)")
+  assert_eq(message, "cannot call a value of type nil")
+}

@@ -82,7 +82,7 @@ struct TcpStream {
 
 ///|
 fn TcpStream::new(address : String) -> TcpStream {
-  { address, incoming: "", closed: false }
+  { address, incoming: "", closed: false, }
 }
 
 ///|
@@ -184,7 +184,8 @@ fn host_tcp_connect(
       }
     None => raise call.error("tcp.connect expects an address string")
   }
-  guard address.contains(":") && !address.has_prefix(":") &&
+  guard address.contains(":") &&
+    !address.has_prefix(":") &&
     !address.has_suffix(":") else {
     raise call.error("tcp.connect expects host:port")
   }
@@ -209,8 +210,8 @@ fn main {
   interpreter.define_value("origin", make_point(1.5, 2.5))
 
   let script =
-    #|&multiply = ffi("multiply");
-    #|&tcp_connect = ffi("tcp.connect");
+    #|extern multiply($a, $b) = "multiply";
+    #|extern tcp_connect($address) = "tcp.connect";
     #|> "greeting: "($greeting);
     #|> "add: "(add(20, 22));
     #|> "ffi: "(multiply(6, 7));

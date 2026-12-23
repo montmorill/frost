@@ -64,6 +64,9 @@ priv enum Expr {
   /// A relative module path expression: evaluates to the value the module
   /// found at this path produces.
   ModulePath(String)
+  /// A host foreign function declaration: the Frost function name, the host
+  /// symbol it links to, and the argument count its parameter list declares.
+  Foreign(String, String, Int32)
   Interpolated(Array[StrPiece])
   VarRef(String)
   /// A read from the frame's ambient table: `^$x` or `^&f`.

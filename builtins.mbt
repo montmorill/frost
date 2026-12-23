@@ -1321,8 +1321,6 @@ fn builtin_ffi(call : BuiltinCall) -> Value raise FrostError {
   let { interp, pos, .. } = call
   let arguments = expect_arguments(call, "ffi", 1)
   let symbol = expect_string(arguments[0], "ffi", pos)
-  guard interp.foreigns.get(symbol) is Some(entry) else {
-    raise eval_error(pos, "unknown foreign function `\{symbol}`")
-  }
-  callable_from_entry(entry)
+  let function = interp.lookup_foreign(symbol, pos)
+  callable_from_entry(native_entry(symbol, function))
 }

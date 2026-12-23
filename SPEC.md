@@ -71,7 +71,7 @@ number using test names beginning with `spec`.
   `&name` with no arguments, except for keywords.
 - Identifiers start with an ASCII letter or `_` and continue with ASCII letters,
   digits or `_`.
-- Keywords are `if`, `else`, `true`, `false`, `nil` and `self`. Words such as
+- Keywords are `if`, `else`, `true`, `false`, `nil`, `self` and `extern`. Words such as
   `is`, `and`, `then` and `as` are contextual identifiers recognized by condition
   and pattern syntax, not lexical keywords; `env` is not a keyword either.
 - Operators and punctuation are `(`, `)`, `{`, `}`, `[`, `]`, `,`, `;`, `:`,
@@ -410,6 +410,8 @@ environment for the rest of its block. The binding targets are:
 - A function definition `f($x, $y = default) = body` binds a function under
   `&f`; `f = body` binds a zero-parameter function. Definitions obey the function
   rules in section 7.
+- An extern declaration `extern f($x, $y) = "symbol"` binds a host function
+  under `&f`; see section 6.4.
 
 ### 6.2 Binding lists
 
@@ -443,6 +445,21 @@ same way; their right-hand sides read the starting frame/subject.
 - `> expr` is a statement that prints `expr` the way `println` does and answers
   `nil`. Inside an expression, `>` is comparison.
 - A binding statement ends the block's answer as described in section 4.2.
+
+### 6.4 Extern declarations
+
+- An extern declaration has the form `extern f(p1, ..., pn) = "symbol";` and
+  binds `&f`. Its parameters are `$` names, `&` names or `_`, with no defaults
+  and no duplicates. The list may be empty (`extern f = "symbol"` or
+  `extern f() = "symbol"`), declaring a zero-parameter function.
+- Evaluating the declaration resolves `"symbol"` in the host's foreign function
+  table. A missing symbol is a runtime error at the declaration.
+- A call of `f` MUST write exactly `n` positional arguments; any other count is
+  a runtime error at the call site. Named arguments are not accepted.
+- The declaration binds `&f` as an ordinary binding: a later binding in the
+  same frame can shadow it, and the declaration is not visible outside the block
+  it is written in.
+- `"symbol"` is a plain string literal; interpolation is not allowed.
 
 ## 7. Functions, Calls and Closures
 
@@ -555,10 +572,11 @@ The standard environment provides at least these names and contracts:
 - Output/errors: `print` and `println` write text and answer `nil`; `assert`
   raises a runtime error when its first argument is falsy and answers `nil`
   otherwise; `error` raises a runtime error with its rendered message.
-- Foreign functions: `ffi(symbol)` looks a host-registered foreign function up
-  by string symbol and answers a callable value; an unknown symbol or a
-  non-string argument is a runtime error. The foreign symbol table is separate
-  from ordinary `&` names.
+- Foreign functions: `extern f(...) = "symbol"` links a host-registered foreign
+  function under `&f` at declaration evaluation. `ffi(symbol)` looks a host
+  foreign function up by string symbol and answers a callable value; an unknown
+  symbol or a non-string argument is a runtime error. The foreign symbol table is
+  separate from ordinary `&` names.
 - Values: `str`, `type`, `length`, `is_empty`, equality/order operators, and
   collection/string builtins described in the README's Builtins reference.
 - Vectors: `get`, `set`, `push`, `pop`, `peek`, `concat`, `slice`, `take`,

@@ -224,6 +224,9 @@ fn Parser::parse_continuation(
 /// goes into the global environment or a block-local environment.
 fn Parser::parse_statement(self : Parser) -> Stmt raise FrostError {
   let token = self.current()
+  if token.kind is Extern {
+    return self.parse_extern()
+  }
   // `.e` is the explicit way to thread an expression as the subject: it is
   // sugar for `self = e`, and the whole expression after the dot is the value.
   if token.kind is Dot {
@@ -289,6 +292,77 @@ fn Parser::parse_statement(self : Parser) -> Stmt raise FrostError {
   }
   let first = self.parse_function_binding(expression)
   self.parse_binding_tail(first)
+}
+
+///|
+/// Parse an `extern` declaration: `extern name($a, $b) = "symbol";` links the
+/// Frost function `name` to the host foreign function registered under
+/// `symbol`. The parameters give the declared arity: a call must write exactly
+/// that many positional arguments. An empty parameter list may be written `()`
+/// or omitted (`extern name = "symbol";`). The declaration is a binding of
+/// `&name` and is resolved when it is evaluated, so an unknown symbol fails at
+/// the declaration.
+fn Parser::parse_extern(self : Parser) -> Stmt raise FrostError {
+  let start = self.expect_token(Extern, "`extern`")
+  let name_token = self.current()
+  let name = match name_token.kind {
+    Ident(name) => name
+    Eof => raise self.incomplete("expected a function name after `extern`")
+    _ =>
+      raise self.error(
+        "expected a function name after `extern`, found \{name_token.kind.describe()}",
+      )
+  }
+  self.advance()
+  let params : Array[Param] = []
+  if self.check(LParen) {
+    self.advance()
+    while !self.check(RParen) {
+      if self.check(Eof) {
+        raise self.incomplete("unclosed extern parameter list; expected `)`")
+      }
+      let token = self.current()
+      let param = match token.kind {
+        DollarName(name) => "$\{name}"
+        AmpName(name) => "&\{name}"
+        Ident(name) if name == wildcard_param => wildcard_param
+        _ =>
+          raise self.error(
+            "expected an extern parameter like `$x` or `&g`, found \{token.kind.describe()}",
+          )
+      }
+      self.advance()
+      if self.check(Eq) {
+        raise self.error("extern parameters cannot have defaults")
+      }
+      self.add_parameter(params, param, None)
+      if self.check(Comma) {
+        self.advance()
+      } else if !self.check(RParen) && !self.check(Eof) {
+        raise self.error("expected `,` or `)` in extern parameter list")
+      }
+    }
+    self.expect(RParen, "`)` after extern parameters")
+  }
+  self.expect(Eq, "`=` after an extern declaration")
+  let symbol_token = self.current()
+  let symbol = match symbol_token.kind {
+    Str(symbol) => symbol
+    Eof => raise self.incomplete("expected a foreign symbol string after `=`")
+    _ =>
+      raise self.error(
+        "expected a foreign symbol string like \"math.add\", found \{symbol_token.kind.describe()}",
+      )
+  }
+  self.advance()
+  if self.check(LParen) {
+    raise self.error("a foreign symbol is a plain string literal")
+  }
+  let value = {
+    expr: Foreign(name, symbol, params.length()),
+    pos: start.position(),
+  }
+  Stmt::Bind(BindName("&\{name}", value))
 }
 
 ///|

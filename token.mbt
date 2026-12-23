@@ -21,6 +21,8 @@ priv enum TokenKind {
   Nil
   /// The subject: `self`. A keyword, so it can never be a name.
   Self
+  /// `extern`: starts a host foreign function declaration.
+  Extern
   LParen
   RParen
   LBrace
@@ -104,6 +106,7 @@ fn TokenKind::describe(self : TokenKind) -> String {
     False => "`false`"
     Nil => "`nil`"
     Self => "`self`"
+    Extern => "`extern`"
     LParen => "`(`"
     RParen => "`)`"
     LBrace => "`{`"
@@ -164,6 +167,7 @@ fn TokenKind::is_same(self : TokenKind, other : TokenKind) -> Bool {
     | (False, False)
     | (Nil, Nil)
     | (Self, Self)
+    | (Extern, Extern)
     | (LParen, LParen)
     | (RParen, RParen)
     | (LBrace, LBrace)
@@ -279,6 +283,7 @@ fn Lexer::scan_ident(self : Lexer) -> TokenKind {
     "false" => False
     "nil" => Nil
     "self" => Self
+    "extern" => Extern
     _ => Ident(text.to_owned())
   }
 }

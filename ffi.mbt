@@ -5,6 +5,17 @@
 pub type NativeFn = (NativeCall) -> Value raise FrostError
 
 ///|
+/// The interpreter's foreign symbol table: host functions keyed by the symbol a
+/// Frost `extern` declaration or `ffi(symbol)` lookup names. Entries are the
+/// native functions themselves; a callable value is built when a lookup needs
+/// one.
+type ForeignTable = @sorted_map.SortedMap[String, NativeFn]
+
+///|
+/// The empty foreign table an interpreter starts with.
+let empty_foreign_table : ForeignTable = @sorted_map.SortedMap::empty()
+
+///|
 /// One call into a host function: the interpreter running it, the caller's
 /// frame, the receiver, the arguments and the position of the call.
 struct NativeCall {
@@ -254,17 +265,58 @@ fn readable_value(env : Env, value : Value) -> Value {
 }
 
 ///|
-/// Register a host function under a foreign symbol for Frost's `ffi` builtin:
-/// `&f = ffi("math.add")` answers a callable value backed by `function`. Foreign
-/// symbols are a separate namespace from Frost's `&` names and are reachable
-/// only when a program asks for them with `ffi`; a later registration under the
-/// same symbol replaces what later `ffi` calls see.
+/// Look a foreign symbol up in the interpreter's foreign table, reporting a
+/// missing symbol at `pos`. `extern` declarations and the `ffi` builtin both
+/// resolve symbols through here so they agree on what is registered and on how
+/// a miss is reported.
+fn Interpreter::lookup_foreign(
+  self : Interpreter,
+  symbol : String,
+  pos : Position,
+) -> NativeFn raise FrostError {
+  guard self.foreigns.get(symbol) is Some(function) else {
+    raise eval_error(pos, "unknown foreign function `\{symbol}`")
+  }
+  function
+}
+
+///|
+/// Resolve an `extern` declaration: look `symbol` up in the interpreter's
+/// foreign table, failing at the declaration when it is missing, and wrap the
+/// host function so a call with a different argument count fails at the call
+/// site. The wrapped entry is a raw function entry the declaration binds under
+/// `&name`, the way `define_function` binds one.
+fn foreign_entry(
+  interp : Interpreter,
+  name : String,
+  symbol : String,
+  arity : Int32,
+  pos : Position,
+) -> Value raise FrostError {
+  let function = interp.lookup_foreign(symbol, pos)
+  Value::function(
+    Builtin(name, Callback, call => {
+      let count = call.arguments.length()
+      if count != arity {
+        arity_error(name, arity, count, call.pos)
+      }
+      let native : NativeCall = { call, }
+      function(native)
+    }),
+  )
+}
+
+///|
+/// Register a host function under a foreign symbol. Foreign symbols are a
+/// separate namespace from Frost's `&` names: Frost reaches them through
+/// `extern` declarations or the `ffi` builtin. A later registration under the
+/// same symbol replaces what later declarations and `ffi` lookups see.
 pub fn Interpreter::define_foreign(
   self : Interpreter,
   symbol : String,
   function : NativeFn,
 ) -> Unit {
-  self.foreigns = self.foreigns.insert(symbol, native_entry(symbol, function))
+  self.foreigns = self.foreigns.insert(symbol, function)
 }
 
 ///|
