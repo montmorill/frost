@@ -20,6 +20,7 @@ moon run cmd/main -- examples/tour.frost   # run one script
 moon run cmd/examples                      # run every example
 moon run examples/ffi                      # run the host FFI example
 moon run examples/tcp --target native      # run the real TcpStream FFI example (native)
+moon run cmd/main --target native -- examples/http.frost  # run the minimal HTTP server example (native)
 moon run cmd/main -- -e "1 + 2 * 3"        # evaluate one expression
 moon run cmd/main                          # start the REPL
 moon test                                  # run the test suite
@@ -89,9 +90,13 @@ declarations in `math.frost`.
 
 `tcp` is a native-only host library: import `amistozy/frost/std/tcp` and call
 `register_tcp(interpreter)` before loading `tcp.frost` or writing an `extern`
-declaration for `tcp.connect`. It returns a `TcpStream` env object with
-`$address` and the methods `&write($text)`, `&read_line`, `&close` and
-`&is_closed`. `examples/tcp` is the runnable demo with a loopback echo server.
+declaration for `tcp.connect` / `tcp.listen`. `connect` returns a `TcpStream` env
+object with `$address` and the methods `&write($text)`, `&read_line`, `&close`
+and `&is_closed`. `listen` returns a `TcpListener` env object with `$address`
+(the bound `host:port`, resolving port 0 to a free port), `&accept` (which
+answers a connected `TcpStream`), `&close` and `&is_closed`. `examples/tcp` is
+the echo demo and `examples/http.frost` is a minimal HTTP server built on
+`listen` (the native CLI registers `tcp` too).
 
 ## A first program
 
@@ -973,6 +978,7 @@ already-evaluated arguments to tail calls, so recursion stays flat.
 | `cmd/examples/main.mbt` | Runs every `examples/*.frost`. |
 | `examples/ffi/` | Runnable host FFI example: native functions, host objects, a loopback `TcpStream`, callbacks and host calls. |
 | `examples/tcp/` | Native-only demo of the `std/tcp` `TcpStream` host FFI, with a loopback echo server. |
+| `examples/http.frost` | Minimal native HTTP server in Frost built on `std/tcp` (`tcp.listen`); serves `Hello, Frost!` on `127.0.0.1:8080`. |
 | `std/` | Standard library modules (`std/math`, `std/tcp`), each a MoonBit package pairing `host.mbt` with `<module>.frost`. |
 | `editors/vscode/` | TextMate grammar and language configuration. |
 

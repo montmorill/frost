@@ -8,6 +8,19 @@
 extern "C" fn frost_tcp_connect(host : Bytes, port : Int32) -> Int64 = "frost_tcp_connect"
 
 ///|
+#borrow(host)
+extern "C" fn frost_tcp_listen(host : Bytes, port : Int32) -> Int64 = "frost_tcp_listen"
+
+///|
+extern "C" fn frost_tcp_accept(handle : Int64) -> Int64 = "frost_tcp_accept"
+
+///|
+extern "C" fn frost_tcp_local_port(handle : Int64) -> Int32 = "frost_tcp_local_port"
+
+///|
+extern "C" fn frost_tcp_peer_address(handle : Int64) -> Bytes = "frost_tcp_peer_address"
+
+///|
 #borrow(data)
 extern "C" fn frost_tcp_send(handle : Int64, data : Bytes) -> Int32 = "frost_tcp_send"
 
@@ -106,7 +119,8 @@ fn TcpStream::close(self : TcpStream) -> Unit {
 
 ///|
 /// Split `host:port` at the last colon; answers the host and the port number.
-fn parse_address(address : String) -> (String, Int32)? {
+/// Port zero is only accepted when `allow_zero` is set (for `listen`).
+fn parse_address_parts(address : String, allow_zero : Bool) -> (String, Int32)? {
   let mut split = -1
   let mut index = address.length() - 1
   while index >= 0 {
@@ -131,10 +145,23 @@ fn parse_address(address : String) -> (String, Int32)? {
       return None
     }
   }
-  if port == 0 {
+  if port == 0 && !allow_zero {
     return None
   }
   Some((host.to_owned(), port))
+}
+
+///|
+/// Parse a `host:port` address for `connect`; port zero is rejected.
+fn parse_address(address : String) -> (String, Int32)? {
+  parse_address_parts(address, false)
+}
+
+///|
+/// Parse a `host:port` address for `listen`; port zero asks the OS for a free
+/// port.
+fn parse_listen_address(address : String) -> (String, Int32)? {
+  parse_address_parts(address, true)
 }
 
 ///|
@@ -228,9 +255,114 @@ fn host_tcp_connect(
 }
 
 ///|
-/// Register the `tcp.connect` foreign symbol on `interpreter`. The connection
-/// answers a `TcpStream` host object with `$address` and the native methods
-/// `&write`, `&read_line`, `&close` and `&is_closed`.
+/// One listening TCP socket: the OS listener handle, the bound textual address
+/// and closed state.
+priv struct TcpListener {
+  address : String
+  handle : Int64
+  mut closed : Bool
+}
+
+///|
+fn TcpListener::new(address : String, handle : Int64) -> TcpListener {
+  { address, handle, closed: false, }
+}
+
+///|
+fn TcpListener::close(self : TcpListener) -> Unit {
+  if !self.closed {
+    self.closed = true
+    frost_tcp_close(self.handle)
+  }
+}
+
+///|
+/// Wrap a `TcpListener` as a Frost env object with `$address` and the native
+/// methods `&accept`, `&close` and `&is_closed`.
+fn make_tcp_listener(listener : TcpListener) -> @frost.Value {
+  @frost.Value::from_env([
+    ("$address", @frost.Value::from_string(listener.address)),
+  ]).with_fields([
+    (
+      "&accept",
+      @frost.Value::from_native_method("accept", call => {
+        guard !listener.closed else {
+          raise call.error("tcp.accept: listener is closed")
+        }
+        guard call.argument(0) is None else {
+          raise call.error("tcp.accept takes no arguments")
+        }
+        let handle = frost_tcp_accept(listener.handle)
+        if handle < 0 {
+          raise call.error("tcp.accept: \{socket_error_message()}")
+        }
+        let peer = @utf8.decode_lossy(frost_tcp_peer_address(handle))
+        if frost_tcp_has_error() != 0 {
+          frost_tcp_close(handle)
+          raise call.error("tcp.accept: \{socket_error_message()}")
+        }
+        make_tcp_stream(TcpStream::new(peer, handle))
+      }),
+    ),
+    (
+      "&close",
+      @frost.Value::from_native_method("close", call => {
+        guard call.argument(0) is None else {
+          raise call.error("tcp.close takes no arguments")
+        }
+        listener.close()
+        @frost.Value::nil()
+      }),
+    ),
+    (
+      "&is_closed",
+      @frost.Value::from_native_method("is_closed", call => {
+        guard call.argument(0) is None else {
+          raise call.error("tcp.is_closed takes no arguments")
+        }
+        @frost.Value::from_bool(listener.closed)
+      }),
+    ),
+  ])
+}
+
+///|
+/// Foreign function `tcp.listen`: bind and listen on `host:port` through the
+/// OS socket API. Port zero asks the OS for a free port; the listener answers
+/// its actual `$address`.
+fn host_tcp_listen(
+  call : @frost.NativeCall,
+) -> @frost.Value raise @frost.FrostError {
+  let address = match call.argument(0) {
+    Some(value) =>
+      match value.as_string() {
+        Some(address) => address
+        None => raise call.error("tcp.listen expects an address string")
+      }
+    None => raise call.error("tcp.listen expects an address string")
+  }
+  guard parse_listen_address(address) is Some((host, port)) else {
+    raise call.error("tcp.listen expects host:port")
+  }
+  let handle = frost_tcp_listen(@utf8.encode(host), port)
+  if handle < 0 {
+    raise call.error("tcp.listen: \{socket_error_message()}")
+  }
+  let actual_port = if port == 0 { frost_tcp_local_port(handle) } else { port }
+  if actual_port < 0 {
+    frost_tcp_close(handle)
+    raise call.error("tcp.listen: \{socket_error_message()}")
+  }
+  make_tcp_listener(TcpListener::new("\{host}:\{actual_port}", handle))
+}
+
+///|
+/// Register the `tcp.connect` and `tcp.listen` foreign symbols on `interpreter`.
+/// `tcp.connect` answers a `TcpStream` host object (`$address`, `&write`,
+/// `&read_line`, `&close`, `&is_closed`); `tcp.listen` answers a `TcpListener`
+/// host object (`$address`, `&accept`, `&close`, `&is_closed`) whose `accept`
+/// answers a `TcpStream`.
 pub fn register_tcp(interpreter : @frost.Interpreter) -> Unit {
   interpreter.define_foreign("tcp.connect", host_tcp_connect)
+  interpreter.define_foreign("tcp.listen", host_tcp_listen)
 }

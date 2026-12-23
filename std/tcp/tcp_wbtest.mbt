@@ -18,6 +18,12 @@ test "parse_address splits host and port" {
   assert_true(parse_address("host:0") is None)
   assert_true(parse_address("host:65536") is None)
   assert_true(parse_address("host:http") is None)
+  guard parse_listen_address("127.0.0.1:0") is Some((host, port)) else {
+    fail("expected a listen address")
+  }
+  assert_eq(host, "127.0.0.1")
+  assert_eq(port, 0)
+  assert_true(parse_listen_address("host:65536") is None)
 }
 
 ///|
@@ -44,5 +50,10 @@ test "tcp.connect reports malformed addresses" {
   assert_eq(
     tcp_runtime_error(interpreter, "tcp_connect(1)"),
     "tcp.connect expects an address string",
+  )
+  ignore(interpreter.eval("extern tcp_listen($a) = \"tcp.listen\";"))
+  assert_eq(
+    tcp_runtime_error(interpreter, "tcp_listen(\"bad\")"),
+    "tcp.listen expects host:port",
   )
 }

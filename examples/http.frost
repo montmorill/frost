@@ -1,0 +1,31 @@
+// The smallest HTTP server in Frost on native targets: listen on a TCP port,
+// accept connections one at a time, read the request headers, answer with
+// `Hello, Frost!`, and loop. Run with:
+//
+//   moon run cmd/main --target native -- examples/http.frost
+//
+// then request it with `curl http://127.0.0.1:8080/` (Ctrl-C stops the server).
+
+extern tcp_listen($address) = "tcp.listen";
+
+skip_request($conn) = {
+  $line = $conn.read_line;
+  if $line == nil then nil else
+  if $line == "" then nil else
+  skip_request($conn)
+};
+
+handle($listener) = {
+  $conn = $listener.accept;
+  skip_request($conn);
+  $conn.write("HTTP/1.1 200 OK\r\n"
+            + "Content-Type: text/plain; charset=utf-8\r\n"
+            + "Content-Length: 18\r\n"
+            + "Connection: close\r\n"
+            + "\r\nHello from Frost!\n");
+  $conn.close;
+  handle($listener)
+};
+
+$server = tcp_listen("127.0.0.1:8080");
+handle($server)
