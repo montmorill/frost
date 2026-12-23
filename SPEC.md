@@ -82,10 +82,10 @@ number using test names beginning with `spec`.
   slots: `$x` and `&x` are different names.
 - Identifiers start with an ASCII letter or `_` and continue with ASCII letters,
   digits or `_`.
-- Keywords are `if`, `else`, `true`, `false`, `nil` and `self`. Words such as
-  `is`, `and`, `then`, `as` and `with` are contextual identifiers recognized by
-  condition and pattern syntax, not lexical keywords; `env` is not a keyword
-  either.
+- Keywords are `if`, `else`, `true`, `false`, `nil`, `self` and `extern`. Words
+  such as `is`, `and`, `then`, `as` and `with` are contextual identifiers
+  recognized by condition and pattern syntax, not lexical keywords; `env` is
+  not a keyword either.
 - Operators and punctuation are `(`, `)`, `{`, `}`, `[`, `]`, `,`, `;`, `:`,
   `.`, `=`, `==`, `!=`, `<`, `<=`, `>`, `>=`, `+`, `-`, `*`, `/`, `%`, `!`,
   `&&`, `||`, `$`, `^`, `?`, `|`, `->`, `=>`, `<-`, `.=` and the augmented
@@ -515,6 +515,8 @@ environment for the rest of its block. The binding targets are:
   zero-parameter function) defines a function field in the environment at the
   end of the path; it is only valid on the last step as the whole value of the
   binding, never with `op=` or `.=`.
+- An extern declaration `extern f($x, $y) = "symbol"` binds a host function
+  under `&f`; see section 6.4.
 
 ### 6.2 Binding lists
 
@@ -565,6 +567,21 @@ same way; their right-hand sides read the starting frame/subject.
 - A binding statement or binding list ends the block's answer as described in
   section 4.2. `<=` starts a loop label at statement start, described in section
   7.1.
+
+### 6.4 Extern declarations
+
+- An extern declaration has the form `extern f(p1, ..., pn) = "symbol";` and
+  binds `&f`. Its parameters are `$` names, `&` names or `_`, with no defaults
+  and no duplicates. The list may be empty (`extern f = "symbol"` or
+  `extern f() = "symbol"`), declaring a zero-parameter function.
+- Evaluating the declaration resolves `"symbol"` in the host's foreign function
+  table. A missing symbol is a runtime error at the declaration.
+- A call of `f` MUST write exactly `n` positional arguments; any other count is
+  a runtime error at the call site. Named arguments are not accepted.
+- The declaration binds `&f` as an ordinary binding: a later binding in the
+  same frame can shadow it, and the declaration is not visible outside the block
+  it is written in.
+- `"symbol"` is a plain string literal; interpolation is not allowed.
 
 ## 7. Functions, Calls and Closures
 
@@ -744,6 +761,11 @@ arguments only; a named argument is a runtime error.
   (`assert($cond, $message)`) and raises a runtime error with the rendered
   message when the condition is falsy, answering `nil` otherwise; `error` takes
   one argument and raises a runtime error with its rendered text.
+- Foreign functions: `extern f(...) = "symbol"` links a host-registered foreign
+  function under `&f` at declaration evaluation, and `ffi(symbol)` looks a host
+  foreign function up by string symbol and answers a callable value; an unknown
+  symbol or a non-string argument to `ffi` is a runtime error. The foreign
+  symbol table is separate from ordinary `&` names.
 - Values: `str` answers the rendered text of its receiver as a string; `type`
   answers the receiver's type name (`nil`, `bool`, `number`, `string`,
   `vector`, `map`, `env`); `length` and `is_empty` work on strings, vectors and

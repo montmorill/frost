@@ -1,0 +1,4 @@
+import {
+  "amistozy/frost",
+  "moonbitlang/core/math" @cmath,
+}

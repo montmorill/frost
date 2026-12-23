@@ -5,3 +5,5 @@ target
 .mooncakes/
 .moonagent/
 *.frost
+!std/**/*.frost
+!examples/**/*.frost

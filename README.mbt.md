@@ -10,6 +10,9 @@ the normative specification, and [examples/](examples) holds runnable programs.
 ```text
 moon run cmd/main -- examples/tour.frost   # run one example
 moon run cmd/examples                      # run all examples
+moon run examples/ffi                      # run the host FFI example
+moon run examples/tcp --target native      # run the real TcpStream FFI example (native)
+moon run cmd/main --target native -- examples/http.frost  # minimal HTTP server (native)
 
 moon run cmd/main -- -e "1 + 2 * 3"        # evaluate and print
 moon run cmd/main                          # start the REPL
@@ -174,6 +177,119 @@ $math = ./math;
 if! ./math is { $pi, &add };
 > add(4, 5);
 ```
+
+## Standard library
+
+Frost's standard library lives under `std/`, one MoonBit package per module.
+Each module directory pairs a `host.mbt` MoonBit host file with its
+`<module>.frost` Frost interface, so the module path and the MoonBit package
+name agree:
+
+```text
+std/
+  math/              package `amistozy/frost/std/math`
+    host.mbt         MoonBit host functions and register_math
+    math.frost       Frost module: extern declarations and constants
+  tcp/               package `amistozy/frost/std/tcp` (native only)
+    host.mbt         TcpStream / TcpListener host objects and register_tcp
+    tcp.frost        Frost module: tcp.connect and tcp.listen declarations
+    stub.c           native blocking socket stub
+```
+
+The CLI registers the standard library hosts when it creates an interpreter:
+`register_math` on every target, and `register_tcp` on native targets. Module
+paths are `./std/math` and `./std/tcp`; for example:
+
+```text
+moon run cmd/main -- -e '$m = ./std/math; @{$m.$pi, $m.sin(0.5), $m.exp(1)}'
+```
+
+`math` exports `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `sinh`, `cosh`,
+`tanh`, `asinh`, `acosh`, `atanh`, `exp`, `expm1`, `ln`, `ln_1p`, `log2`,
+`log10`, `cbrt`, `atan2`, `pow`, `hypot`, and the constants `$pi` and `$e`.
+
+`tcp` is a native-only host library: import `amistozy/frost/std/tcp` and call
+`register_tcp(interpreter)` before loading `tcp.frost` or writing an `extern`
+declaration for `tcp.connect` / `tcp.listen`. `connect` answers a `TcpStream`
+env object (`$address`, `&write($text)`, `&read_line`, `&close`, `&is_closed`);
+`listen` answers a `TcpListener` env object (`$address`, `&accept`, `&close`,
+`&is_closed`) whose `accept` answers a connected `TcpStream`. `examples/tcp` is
+the echo demo and `examples/http.frost` is a minimal HTTP server built on
+`listen`.
+
+## Host FFI
+
+The host can install native functions and values, build and inspect Frost
+values, call Frost functions, and call Frost callbacks from native code. A
+complete runnable program is in `examples/ffi/main.mbt` (`moon run examples/ffi`).
+
+```moonbit nocheck
+///|
+fn host_add(call : @frost.NativeCall) -> @frost.Value raise @frost.FrostError {
+  match (call.argument(0), call.argument(1)) {
+    (Some(left), Some(right)) =>
+      match (left.as_number(), right.as_number()) {
+        (Some(a), Some(b)) => @frost.Value::from_number(a + b)
+        _ => raise call.error("add expects two numbers")
+      }
+    _ => raise call.error("add expects two arguments")
+  }
+}
+
+///|
+fn run_host() -> Unit raise @frost.FrostError {
+  let interpreter = @frost.Interpreter::new()
+  interpreter.define_function("add", host_add)
+  interpreter.define_value("answer", @frost.Value::from_number(41))
+  println(interpreter.display(interpreter.eval("add($answer, 1)"))) // 42
+  let sum = interpreter.call("add", [
+    @frost.Value::from_number(1),
+    @frost.Value::from_number(2),
+  ])
+  println(sum.as_number()) // Some(3)
+}
+```
+
+- `define_function(name, fn)` binds `&name` and `define_value(name, value)` binds
+  `$name` in the interpreter's global frame; `get_function`/`get_value` read
+  them back, and `call`/`call_value` invoke Frost from the host.
+- `define_foreign(symbol, fn)` registers a native function under a foreign
+  symbol. Frost links it declaratively with `extern f($a, $b) = "symbol"`, which
+  binds `&f` when the declaration is evaluated and checks the declared arity at
+  each call, or reaches it dynamically with `&f = ffi("symbol")`. Foreign
+  symbols are a separate namespace from `&` names, and a later registration under
+  the same symbol replaces what later declarations and `ffi` lookups see.
+- `define_foreign_pure(symbol, fn)` registers the same way but promises `fn`
+  reads only its arguments and receiver: it must not call `NativeCall::invoke`
+  or depend on the frame a dot form opens. Calls to `extern`-linked functions
+  from a pure symbol take the same fast path as `Pure` builtins.
+- A `NativeCall` carries `arguments()`, `argument(index)`, `receiver()`,
+  `position()`, `error(message)` and `invoke(function, args)`.
+- Value constructors are `Value::nil`, `from_bool`, `from_number`, `from_string`,
+  `from_vector`, `from_map`, `from_env`, `with_fields`, `from_native` and
+  `from_native_method`; accessors are `as_bool`, `as_number`, `as_string`,
+  `as_vector`, `as_map`, `get_field` and `is_callable`.
+
+### Async and TCP
+
+MoonBit's socket package (`moonbitlang/core/async/socket`) is asynchronous, and
+the async runtime is single-threaded and cooperative. A host `NativeFn` is a
+synchronous function, and MoonBit forbids calling an `async fn` from it. The
+hidden `@async.run_async_main` entry can drive one async session from
+synchronous code, but returning from it destroys the event loop and the
+`IoHandle`s registered on it, so a `TcpStream` connection cannot survive across
+separate host FFI calls (a second session fails on the old handle). Each FFI
+call would also pay for a fresh event loop. Supporting async host functions
+needs either an async-aware evaluator/FFI (`async` native functions with await
+propagating through evaluation) or a resident event loop in another thread;
+MoonBit's single-threaded runtime does not currently expose the latter as a
+user API.
+
+`std/tcp` therefore provides a real synchronous `TcpStream` / `TcpListener` FFI
+on native targets: the host objects wrap blocking OS sockets implemented in a
+small C `native-stub`, and `examples/tcp` runs it against a loopback echo server
+in a plain OS thread. `examples/ffi` keeps the in-memory loopback version so it
+stays target-independent.
 
 ## License
 

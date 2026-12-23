@@ -106,8 +106,10 @@ let true_value : Value = { payload: PBool(true), scope: None, }
 let false_value : Value = { payload: PBool(false), scope: None, }
 
 ///|
+/// The `nil` value. `nil` never carries a scope; attaching fields to it
+/// produces a pure env value instead.
 #inline
-fn Value::nil() -> Value {
+pub fn Value::nil() -> Value {
   nil_value
 }
 

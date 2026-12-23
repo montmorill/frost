@@ -1,0 +1,27 @@
+// Frost interface for the TCP standard library module.
+//
+// The host must have registered the `tcp.connect` foreign symbol (through
+// `register_tcp`). Loading this module answers an env namespace:
+//
+//   $tcp = ./std/tcp;
+//   $stream = $tcp.connect($address);
+//   $stream.write("ping\n");
+//   > $stream.read_line;
+//
+// `connect($address)` takes a `host:port` string and answers a TcpStream env
+// object with:
+//   $address          the peer address string as written
+//   &write($text)     send text, answering nil
+//   &read_line        read one line without its line ending, or nil at EOF
+//   &close            close the stream; calling it again is harmless
+//   &is_closed        whether the stream has been closed
+//
+// `listen($address)` binds a listening socket to a `host:port` string (port 0
+// picks a free port) and answers a TcpListener env object with:
+//   $address          the bound `host:port`, with the chosen port
+//   &accept           wait for and answer a connected TcpStream object
+//   &close            close the listener; calling it again is harmless
+//   &is_closed        whether the listener has been closed
+
+extern connect($address) = "tcp.connect";
+extern listen($address) = "tcp.listen";

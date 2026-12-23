@@ -43,6 +43,10 @@ priv enum CoreExpr {
   /// A module path expression: evaluates to the module's value, loading and
   /// caching it through the interpreter's loader on first use.
   CModulePath(String)
+  /// An extern declaration: the Frost name, the host symbol and the declared
+  /// arity. Evaluating it resolves the symbol in the interpreter's foreign table
+  /// and answers the callable entry, or raises at the declaration.
+  CForeign(String, String, Int32)
   CInterpolated(Array[CorePiece])
   CVarRef(String)
   /// A read from the frame's ambient table (`^$x` / `^&f`).

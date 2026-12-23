@@ -35,6 +35,11 @@ fn main {
   let files = @fs.readdir("examples", sort=true)
   let mut failures = 0
   for name in files {
+    // The HTTP server is a long-running native server; it is run manually with
+    // `moon run cmd/main --target native -- examples/http.frost`.
+    if name == "http.frost" {
+      continue
+    }
     if name.has_suffix(".frost") && !run_one(name) {
       failures += 1
     }

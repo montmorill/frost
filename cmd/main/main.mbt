@@ -393,6 +393,20 @@ fn make_module_loader(table : ModuleTable) -> @frost.ModuleLoader {
 }
 
 ///|
+/// Register the standard library host functions available on this target.
+#cfg(target="native")
+fn register_stdlib(interpreter : @frost.Interpreter) -> Unit {
+  @std_math.register_math(interpreter)
+  @std_tcp.register_tcp(interpreter)
+}
+
+///|
+#cfg(not(target="native"))
+fn register_stdlib(interpreter : @frost.Interpreter) -> Unit {
+  @std_math.register_math(interpreter)
+}
+
+///|
 /// An interpreter over a preloaded module table, with `base_dir` as the entry
 /// directory.
 fn interpreter_for(
@@ -401,6 +415,7 @@ fn interpreter_for(
 ) -> @frost.Interpreter {
   let interpreter = @frost.Interpreter::with_loader(make_module_loader(table))
   interpreter.set_base_dir(base_dir)
+  register_stdlib(interpreter)
   interpreter
 }
 

@@ -1,0 +1,17 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "amistozy/frost/std/math"
+
+import {
+  "amistozy/frost",
+}
+
+// Values
+pub fn register_math(@frost.Interpreter) -> Unit
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits
